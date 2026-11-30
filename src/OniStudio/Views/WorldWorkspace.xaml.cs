@@ -61,8 +61,16 @@ public partial class WorldWorkspace : UserControl
         AddAction("Ready Printing Pod Now", () =>
             WorldMaintenanceService.ReadyPrintingPod(save) ? "Printing Pod timer reset to 0s!" : "No Immigration component found.");
 
-        AddAction("Reveal Entire Map", () =>
-            $"Revealed {WorldMaintenanceService.RevealMap(save, 255):N0} cells (synced GridSpawnable).");
+        AddAction("Reveal Discovered Asteroids", () =>
+            $"Revealed {WorldMaintenanceService.RevealMap(save, 255):N0} cells on discovered asteroids (undiscovered planets left fogged so geysers & critters spawn normally).");
+
+        AddAction("Repair Unvisited Planet Spawns", () =>
+        {
+            WorldMaintenanceService.UndiscoveredSpawnRepairResult r = WorldMaintenanceService.RepairUndiscoveredPlanetSpawns(save);
+            return r.CellsReset > 0
+                ? $"Repaired {r.AsteroidsRepaired} unvisited asteroid(s) ({r.CellsReset:N0} cells reset) — rescued {r.PendingSpawnsRescued:N0} pending geysers, critters, plants & POIs!"
+                : $"All unvisited asteroids are healthy ({r.PendingSpawnsRescued:N0} pending spawns ready).";
+        });
 
         AddAction("Cool & Disinfect Buildings (20 °C)", () =>
             $"Cooled & disinfected {WorldMaintenanceService.CoolAndRepairAllBuildings(save, 293.15f):N0} warm buildings.");

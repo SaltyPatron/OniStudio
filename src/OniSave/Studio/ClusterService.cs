@@ -120,6 +120,11 @@ public static class ClusterService
         KObj? wc = SaveContext.FindComponent(asteroid, "WorldContainer");
         if (wc?.Find("isDiscovered") is not KBool b) return false;
         b.Value = discovered;
+        if (discovered && wc.Find("discoveryTimestamp") is KReal ts && ts.Value <= 0f)
+        {
+            ts.Value = 1f;
+        }
+
         return true;
     }
 
@@ -134,6 +139,7 @@ public static class ClusterService
             if (wc?.Find("isDiscovered") is KBool b && !b.Value)
             {
                 b.Value = true;
+                if (wc.Find("discoveryTimestamp") is KReal ts && ts.Value <= 0f) ts.Value = 1f;
                 count++;
             }
         }

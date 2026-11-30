@@ -778,10 +778,20 @@ public partial class MapWorkspace : UserControl
             cellBody.Children.Add(germCountField);
         }
 
-        // Fog visibility toggle for this cell
+        // Fog visibility toggle for this cell (disabled on undiscovered asteroids to protect WorldGenSpawner)
         if (ColonyWorlds.TryStreamByte(_session.Save, "GridVisible", worldIdx, out byte visByte))
         {
-            var visCheck = new CheckBox { Content = "Cell Revealed (Visible)", IsChecked = visByte > 0, Margin = new Thickness(0, 8, 0, 0) };
+            bool canReveal = _session.World.Discovered;
+            var visCheck = new CheckBox
+            {
+                Content = canReveal ? "Cell Revealed (Visible)" : "Cell Revealed (Discover asteroid first)",
+                IsChecked = visByte > 0,
+                IsEnabled = canReveal,
+                Margin = new Thickness(0, 8, 0, 0),
+                ToolTip = canReveal
+                    ? "Toggle fog-of-war visibility for this cell."
+                    : "Discover this asteroid in World & Cluster before revealing cells so geysers, critters, and plants spawn properly.",
+            };
             visCheck.Checked += (_, _) =>
             {
                 ColonyWorlds.SetStreamByte(_session.Save, "GridVisible", worldIdx, 255);
@@ -950,10 +960,16 @@ public partial class MapWorkspace : UserControl
 
     private void RevealClick(object sender, RoutedEventArgs e)
     {
-        if (_session.Save == null) return;
-        int cells = WorldMaintenanceService.RevealMap(_session.Save, 255);
+        if (_session.Save == null || _session.World == null) return;
+        if (!_session.World.Discovered)
+        {
+            _session.ReportStatus($"'{_session.World.Name}' is undiscovered — discover it first (World & Cluster tab) before revealing so geysers and critters spawn properly.", isError: true);
+            return;
+        }
+
+        int cells = WorldMaintenanceService.RevealMap(_session.Save, 255, _session.World);
         Viewport.RefreshTerrain();
-        _session.NotifyMutated($"Revealed {cells:N0} map cells.");
+        _session.NotifyMutated($"Revealed {cells:N0} cells on '{_session.World.Name}'.");
     }
 
     private void PurgeGermsClick(object sender, RoutedEventArgs e)

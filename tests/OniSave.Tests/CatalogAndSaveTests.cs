@@ -130,4 +130,83 @@ public sealed class CatalogAndSaveTests
             if (File.Exists(tmpSav)) File.Delete(tmpSav);
         }
     }
+
+    [Fact]
+    public void RevealMapNeverPoisonsUndiscoveredAsteroidsAndRepairsAffectedSaves()
+    {
+        string? install = GameAssemblies.FindInstall();
+        if (install == null) return;
+
+        IReadOnlyList<ColonyFile> colonies = ColonyFiles.Discover();
+        if (colonies.Count == 0) return;
+
+        ColonySave save = ColonySave.Load(colonies[0].Path);
+        List<ColonyWorld> worlds = ColonyWorlds.Read(save);
+        ColonyWorld? undiscovered = worlds.FirstOrDefault(w => !w.Discovered);
+        ColonyWorld? discovered = worlds.FirstOrDefault(w => w.Discovered);
+        if (undiscovered == null || discovered == null) return;
+
+        int width = ColonyWorlds.WorldWidth(save);
+
+        // Simulate a v1.0.0 poisoned save where every cell on every planet had GridVisible=255 & GridSpawnable=255
+        if (ColonyWorlds.Streamed(save, "GridVisible") is Format.KPod visPod) Array.Fill(visPod.Raw, (byte)255);
+        if (ColonyWorlds.Streamed(save, "GridSpawnable") is Format.KPod spwPod) Array.Fill(spwPod.Raw, (byte)255);
+
+        // Repair must reset every cell on undiscovered planets back to 0
+        WorldMaintenanceService.UndiscoveredSpawnRepairResult repair = WorldMaintenanceService.RepairUndiscoveredPlanetSpawns(save);
+        Assert.True(repair.AsteroidsRepaired >= 1);
+        Assert.True(repair.CellsReset > 0);
+
+        // Calling RevealMap(save, 255) + save.Write() must reveal discovered worlds and NEVER poison undiscovered worlds!
+        int revealed = WorldMaintenanceService.RevealMap(save, 255);
+        Assert.True(revealed > 0);
+
+        // Also ensure RevealCellsAround on an undiscovered planet is a safe no-op
+        int ux = ColonyWorlds.WorldOriginX(undiscovered) + (undiscovered.Width / 2);
+        int uy = ColonyWorlds.WorldOriginY(undiscovered) + (undiscovered.Height / 2);
+        WorldMaintenanceService.RevealCellsAround(save, ux, uy, 4);
+
+        byte[] written = save.Write();
+        ColonySave reloaded = ColonySave.Load(written);
+        byte[]? reVis = ColonyWorlds.Streamed(reloaded, "GridVisible")?.Raw;
+        byte[]? reSpw = ColonyWorlds.Streamed(reloaded, "GridSpawnable")?.Raw;
+        Assert.NotNull(reVis);
+        Assert.NotNull(reSpw);
+
+        // Verify ZERO cells on ANY undiscovered asteroid have GridVisible > 0 or GridSpawnable > 0
+        foreach (ColonyWorld w in ColonyWorlds.Read(reloaded).Where(w => !w.Discovered))
+        {
+            int ox = ColonyWorlds.WorldOriginX(w);
+            int oy = ColonyWorlds.WorldOriginY(w);
+            for (int ly = 0; ly < w.Height; ly++)
+            {
+                for (int lx = 0; lx < w.Width; lx++)
+                {
+                    int idx = ox + lx + ((oy + ly) * width);
+                    Assert.Equal(0, reVis![idx]);
+                    Assert.Equal(0, reSpw![idx]);
+                }
+            }
+        }
+
+        // Verify discovered world IS revealed and synced
+        int dx = ColonyWorlds.WorldOriginX(discovered) + (discovered.Width / 2);
+        int dy = ColonyWorlds.WorldOriginY(discovered) + (discovered.Height / 2);
+        int dIdx = dx + (dy * width);
+        Assert.Equal(255, reVis![dIdx]);
+        Assert.Equal(255, reSpw![dIdx]);
+
+        // Validate written save through Klei's real deserializer
+        string tmpSav = Path.Combine(Path.GetTempPath(), $"oni_reveal_safe_{Guid.NewGuid():N}.sav");
+        try
+        {
+            File.WriteAllBytes(tmpSav, written);
+            GameAssemblies ga = GameAssemblies.Load(install);
+            _ = ga.ReadSave(tmpSav);
+        }
+        finally
+        {
+            if (File.Exists(tmpSav)) File.Delete(tmpSav);
+        }
+    }
 }

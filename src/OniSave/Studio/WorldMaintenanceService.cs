@@ -85,41 +85,21 @@ public static class WorldMaintenanceService
         return unlocked;
     }
 
-    public static int RevealMap(ColonySave save, byte visibility = 255)
-    {
-        int changed = 0;
-        if (save.Body.Root.Find("streamed") is KMap streamed)
-        {
-            foreach (KPair pair in streamed.Entries)
-            {
-                if (pair.Key is KText key && pair.Value is KPod pod)
-                {
-                    if (key.Value == "GridVisible")
-                    {
-                        Array.Fill(pod.Raw, visibility);
-                        changed = pod.Raw.Length;
-                    }
-                    else if (key.Value == "GridSpawnable" && visibility > 0)
-                    {
-                        Array.Fill(pod.Raw, visibility);
-                    }
-                }
-            }
-        }
+    public readonly record struct UndiscoveredSpawnRepairResult(
+        int AsteroidsRepaired,
+        int CellsReset,
+        int PendingSpawnsRescued);
 
-        if (visibility > 0 && SaveContext.GetSaveGameComponent(save, "PreventFOWRevealTracker")?.Find("preventFOWRevealCells") is KPod prevent)
-        {
-            prevent.Count = 0;
-            prevent.Raw = [];
-        }
-
-        return changed;
-    }
-
-    public static void RevealCellsAround(ColonySave save, int worldX, int worldY, int radius = 4)
+    /// <summary>
+    /// Reveals cells ONLY on discovered asteroids (or a specific discovered asteroid).
+    /// Never sets <c>GridVisible</c>/<c>GridSpawnable</c> on undiscovered asteroids, because doing so
+    /// deadlocks ONI's <c>WorldGenSpawner</c> and prevents geysers, critters, plants, and POIs from
+    /// spawning when the player later visits those planets via rocket or teleporter.
+    /// </summary>
+    public static int RevealMap(ColonySave save, byte visibility = 255, ColonyWorld? onlyWorld = null)
     {
         int width = ColonyWorlds.WorldWidth(save);
-        if (width <= 0 || save.Body.Root.Find("streamed") is not KMap streamed) return;
+        if (width <= 0 || save.Body.Root.Find("streamed") is not KMap streamed) return 0;
 
         byte[]? visible = null;
         byte[]? spawnable = null;
@@ -132,14 +112,201 @@ public static class WorldMaintenanceService
             }
         }
 
+        if (visible == null) return 0;
+
+        List<ColonyWorld> worlds = ColonyWorlds.Read(save);
+        List<ColonyWorld> targets = onlyWorld != null
+            ? (onlyWorld.Discovered ? [onlyWorld] : [])
+            : worlds.Where(w => w.Discovered).ToList();
+
+        if (worlds.Count == 0 && onlyWorld == null)
+        {
+            // Legacy/base-game save with no WorldContainer asteroids
+            Array.Fill(visible, visibility);
+            if (spawnable != null && visibility > 0) Array.Fill(spawnable, visibility);
+            if (visibility > 0 && SaveContext.GetSaveGameComponent(save, "PreventFOWRevealTracker")?.Find("preventFOWRevealCells") is KPod legacyPrevent)
+            {
+                legacyPrevent.Count = 0;
+                legacyPrevent.Raw = [];
+            }
+
+            return visible.Length;
+        }
+
+        int changed = 0;
+        var revealedCells = new HashSet<int>();
+        foreach (ColonyWorld world in targets)
+        {
+            int ox = ColonyWorlds.WorldOriginX(world);
+            int oy = ColonyWorlds.WorldOriginY(world);
+            for (int ly = 0; ly < world.Height; ly++)
+            {
+                int rowOffset = (oy + ly) * width;
+                for (int lx = 0; lx < world.Width; lx++)
+                {
+                    int idx = ox + lx + rowOffset;
+                    if ((uint)idx >= (uint)visible.Length) continue;
+                    visible[idx] = visibility;
+                    if (spawnable != null && visibility > 0 && (uint)idx < (uint)spawnable.Length)
+                    {
+                        spawnable[idx] = visibility;
+                    }
+
+                    if (visibility > 0) revealedCells.Add(idx);
+                    changed++;
+                }
+            }
+        }
+
+        // Only strip PreventFOWRevealTracker entries belonging to the revealed discovered asteroids
+        if (visibility > 0 && revealedCells.Count > 0 && SaveContext.GetSaveGameComponent(save, "PreventFOWRevealTracker")?.Find("preventFOWRevealCells") is KPod prevent && prevent.Count > 0 && prevent.Raw.Length >= prevent.Count * 4)
+        {
+            var kept = new List<int>(prevent.Count);
+            for (int i = 0; i < prevent.Count; i++)
+            {
+                int cell = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(prevent.Raw.AsSpan(i * 4, 4));
+                if (!revealedCells.Contains(cell)) kept.Add(cell);
+            }
+
+            if (kept.Count != prevent.Count)
+            {
+                var nextRaw = new byte[kept.Count * 4];
+                for (int i = 0; i < kept.Count; i++)
+                {
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(nextRaw.AsSpan(i * 4, 4), kept[i]);
+                }
+
+                prevent.Count = kept.Count;
+                prevent.Raw = nextRaw;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Repairs saves whose undiscovered asteroids had <c>GridVisible</c>/<c>GridSpawnable</c> set to non-zero,
+    /// resetting those cells back to 0 so ONI's <c>WorldGenSpawner</c> properly registers listeners and spawns
+    /// all pending geysers, critters, plants, and POIs when the player visits via rocket or teleporter.
+    /// </summary>
+    public static UndiscoveredSpawnRepairResult RepairUndiscoveredPlanetSpawns(ColonySave save)
+    {
+        int width = ColonyWorlds.WorldWidth(save);
+        if (width <= 0 || save.Body.Root.Find("streamed") is not KMap streamed)
+        {
+            return new UndiscoveredSpawnRepairResult(0, 0, 0);
+        }
+
+        byte[]? visible = null;
+        byte[]? spawnable = null;
+        foreach (KPair pair in streamed.Entries)
+        {
+            if (pair.Key is KText key && pair.Value is KPod pod)
+            {
+                if (key.Value == "GridVisible") visible = pod.Raw;
+                else if (key.Value == "GridSpawnable") spawnable = pod.Raw;
+            }
+        }
+
+        List<ColonyWorld> undiscovered = ColonyWorlds.Read(save).Where(w => !w.Discovered).ToList();
+        if (undiscovered.Count == 0 || (visible == null && spawnable == null))
+        {
+            return new UndiscoveredSpawnRepairResult(0, 0, 0);
+        }
+
+        int asteroidsRepaired = 0;
+        int cellsReset = 0;
+        foreach (ColonyWorld world in undiscovered)
+        {
+            bool touched = false;
+            int ox = ColonyWorlds.WorldOriginX(world);
+            int oy = ColonyWorlds.WorldOriginY(world);
+            for (int ly = 0; ly < world.Height; ly++)
+            {
+                int rowOffset = (oy + ly) * width;
+                for (int lx = 0; lx < world.Width; lx++)
+                {
+                    int idx = ox + lx + rowOffset;
+                    bool hadVis = visible != null && (uint)idx < (uint)visible.Length && visible[idx] > 0;
+                    bool hadSpw = spawnable != null && (uint)idx < (uint)spawnable.Length && spawnable[idx] > 0;
+                    if (hadVis || hadSpw)
+                    {
+                        if (visible != null && (uint)idx < (uint)visible.Length) visible[idx] = 0;
+                        if (spawnable != null && (uint)idx < (uint)spawnable.Length) spawnable[idx] = 0;
+                        cellsReset++;
+                        touched = true;
+                    }
+                }
+            }
+
+            if (touched) asteroidsRepaired++;
+        }
+
+        int pendingRescued = 0;
+        KObj? wgs = SaveContext.GetSaveGameComponent(save, "WorldGenSpawner");
+        if (wgs?.Find("spawnInfos") is KSequence infos)
+        {
+            foreach (KObj item in infos.Items.OfType<KObj>())
+            {
+                if (item.Find("location_x") is not KNumber xNum || item.Find("location_y") is not KNumber yNum) continue;
+                int lx = (int)xNum.Signed;
+                int ly = (int)yNum.Signed;
+                foreach (ColonyWorld w in undiscovered)
+                {
+                    int ox = ColonyWorlds.WorldOriginX(w);
+                    int oy = ColonyWorlds.WorldOriginY(w);
+                    if (lx >= ox && lx < ox + w.Width && ly >= oy && ly < oy + w.Height)
+                    {
+                        pendingRescued++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return new UndiscoveredSpawnRepairResult(asteroidsRepaired, cellsReset, pendingRescued);
+    }
+
+    public static void RevealCellsAround(ColonySave save, int worldX, int worldY, int radius = 4)
+    {
+        int width = ColonyWorlds.WorldWidth(save);
+        if (width <= 0 || save.Body.Root.Find("streamed") is not KMap streamed) return;
+
+        List<ColonyWorld> worlds = ColonyWorlds.Read(save);
+        ColonyWorld? owner = worlds.FirstOrDefault(w =>
+        {
+            int ox = ColonyWorlds.WorldOriginX(w);
+            int oy = ColonyWorlds.WorldOriginY(w);
+            return worldX >= ox && worldX < ox + w.Width && worldY >= oy && worldY < oy + w.Height;
+        });
+
+        // Never poison GridSpawnable/GridVisible on an undiscovered asteroid!
+        if (owner != null && !owner.Discovered) return;
+
+        byte[]? visible = null;
+        byte[]? spawnable = null;
+        foreach (KPair pair in streamed.Entries)
+        {
+            if (pair.Key is KText key && pair.Value is KPod pod)
+            {
+                if (key.Value == "GridVisible") visible = pod.Raw;
+                else if (key.Value == "GridSpawnable") spawnable = pod.Raw;
+            }
+        }
+
+        int minX = owner != null ? ColonyWorlds.WorldOriginX(owner) : 0;
+        int maxX = owner != null ? minX + owner.Width - 1 : width - 1;
+        int minY = owner != null ? ColonyWorlds.WorldOriginY(owner) : 0;
+        int maxY = owner != null ? minY + owner.Height - 1 : int.MaxValue;
+
         for (int dy = -radius; dy <= radius; dy++)
         {
             int y = worldY + dy;
-            if (y < 0) continue;
+            if (y < minY || y > maxY) continue;
             for (int dx = -radius; dx <= radius; dx++)
             {
                 int x = worldX + dx;
-                if (x < 0 || x >= width) continue;
+                if (x < minX || x > maxX) continue;
                 int idx = x + (y * width);
                 if (visible != null && (uint)idx < (uint)visible.Length) visible[idx] = 255;
                 if (spawnable != null && (uint)idx < (uint)spawnable.Length) spawnable[idx] = 255;

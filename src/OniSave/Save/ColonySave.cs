@@ -329,9 +329,16 @@ public sealed class ColonySave
     }
 
     /// <summary>
-    /// Ensures any cell marked visible in <c>GridVisible</c> is also marked spawnable in <c>GridSpawnable</c>.
-    /// Without this, ONI's <c>WorldGenSpawner</c> never fires <c>OnReveal</c> or <c>TrySpawn</c> for buried
-    /// geysers, volcanoes, oil reservoirs, plants, and POIs on revealed cells.
+    /// Enforces ONI's <c>WorldGenSpawner</c> visibility/spawnable invariant per asteroid:
+    /// <list type="bullet">
+    /// <item>On <b>discovered</b> asteroids, ensures any cell marked visible in <c>GridVisible</c> is also
+    /// marked spawnable in <c>GridSpawnable</c> so buried geysers/plants/POIs spawn on load.</item>
+    /// <item>On <b>undiscovered</b> asteroids, keeps <c>GridSpawnable</c> and <c>GridVisible</c> at <c>0</c>.
+    /// Setting <c>GridSpawnable &gt; 0</c> on an undiscovered asteroid causes <c>WorldGenSpawner+Spawnable..ctor</c>
+    /// to skip registering its <c>fogOfWarChangedLayer</c> listener and return early from <c>TrySpawn()</c>,
+    /// permanently preventing all geysers, critters, plants, and POIs from spawning when the player later
+    /// lands a rocket or teleports there.</item>
+    /// </list>
     /// </summary>
     private void SyncSpawnableWithVisible()
     {
@@ -357,13 +364,52 @@ public sealed class ColonySave
             }
         }
 
-        if (visible != null && spawnable != null && visible.Length == spawnable.Length)
+        if (visible == null || spawnable == null || visible.Length != spawnable.Length)
         {
+            return;
+        }
+
+        int worldWidth = ColonyWorlds.WorldWidth(this);
+        List<ColonyWorld> worlds = ColonyWorlds.Read(this);
+        if (worldWidth <= 0 || worlds.Count == 0)
+        {
+            // Base-game / single-world fallback when no WorldContainer asteroids exist
             for (int i = 0; i < visible.Length; i++)
             {
                 if (visible[i] > 0 && spawnable[i] == 0)
                 {
                     spawnable[i] = visible[i];
+                }
+            }
+
+            return;
+        }
+
+        foreach (ColonyWorld world in worlds)
+        {
+            int ox = ColonyWorlds.WorldOriginX(world);
+            int oy = ColonyWorlds.WorldOriginY(world);
+            for (int ly = 0; ly < world.Height; ly++)
+            {
+                int rowOffset = (oy + ly) * worldWidth;
+                for (int lx = 0; lx < world.Width; lx++)
+                {
+                    int idx = ox + lx + rowOffset;
+                    if ((uint)idx >= (uint)visible.Length) continue;
+
+                    if (world.Discovered)
+                    {
+                        if (visible[idx] > 0 && spawnable[idx] == 0)
+                        {
+                            spawnable[idx] = visible[idx];
+                        }
+                    }
+                    else
+                    {
+                        // CRITICAL: Never leave GridSpawnable or GridVisible > 0 on undiscovered planets!
+                        spawnable[idx] = 0;
+                        visible[idx] = 0;
+                    }
                 }
             }
         }
