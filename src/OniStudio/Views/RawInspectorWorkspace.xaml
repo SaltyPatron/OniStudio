@@ -1,0 +1,36 @@
+<UserControl x:Class="OniStudio.Views.RawInspectorWorkspace"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{DynamicResource App.Background}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="360" MinWidth="260"/>
+            <ColumnDefinition Width="5"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" Background="{DynamicResource App.Surface}" Padding="10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="Raw Save Graph" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBox x:Name="FilterBox" TextChanged="FilterChanged" ToolTip="Filter prefabs, objects, or component names"/>
+                </StackPanel>
+                <TreeView x:Name="ObjectTree" SelectedItemChanged="TreeSelectionChanged"/>
+            </DockPanel>
+        </Border>
+
+        <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource App.Line}"/>
+
+        <DockPanel Grid.Column="2" Margin="14">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                <DockPanel>
+                    <Button x:Name="BackBtn" DockPanel.Dock="Left" Content="← Back" Click="BackClick" IsEnabled="False" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="TitleBlock" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Text="Select any object, header, or section on the left."/>
+                </DockPanel>
+                <WrapPanel x:Name="BreadcrumbBar" Margin="0,6,0,0"/>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="FieldsPanel"/>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</UserControl>

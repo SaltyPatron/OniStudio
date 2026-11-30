@@ -1,0 +1,415 @@
+using System.Globalization;
+using System.Text.Json;
+using OniSave.Format;
+using OniSave.Sim;
+
+namespace OniSave.Save;
+
+/// <summary>
+/// What changed between two snapshots of a colony. Temperature drift is counted, not listed.
+/// </summary>
+public static class ColonyDiff
+{
+    public static IReadOnlyList<string> Compare(ColonySave older, ColonySave newer)
+    {
+        var lines = new List<string>();
+        int olderCycle = HeaderInt(older, "numberOfCycles");
+        int newerCycle = HeaderInt(newer, "numberOfCycles");
+        int olderDupes = HeaderInt(older, "numberOfDuplicants");
+        int newerDupes = HeaderInt(newer, "numberOfDuplicants");
+        if (newerCycle > olderCycle)
+        {
+            lines.Add("Cycle " + olderCycle + " -> " + newerCycle + " of the same colony.");
+        }
+        else if (newerCycle == olderCycle)
+        {
+            lines.Add("Same cycle (" + newerCycle + ") of the same colony. A later save.");
+        }
+        else
+        {
+            lines.Add("Cycle went from " + olderCycle + " back to " + newerCycle + ".");
+        }
+
+        if (olderDupes != newerDupes)
+        {
+            lines.Add("Duplicants " + olderDupes + " -> " + newerDupes + ".");
+        }
+
+        long? olderNext = Setting(older, "nextUniqueID");
+        long? newerNext = Setting(newer, "nextUniqueID");
+        if (olderNext != null && newerNext != null && olderNext != newerNext)
+        {
+            lines.Add("nextUniqueID " + olderNext + " -> " + newerNext + ".");
+        }
+
+        if (older.Templates.Templates.Count != newer.Templates.Templates.Count)
+        {
+            lines.Add("Templates " + older.Templates.Templates.Count + " -> " + newer.Templates.Templates.Count + ".");
+        }
+
+        Dictionary<int, (string Prefab, GameObjectRecord Object)> before = Index(older);
+        Dictionary<int, (string Prefab, GameObjectRecord Object)> after = Index(newer);
+        var prefabs = new SortedSet<string>(StringComparer.Ordinal);
+        foreach ((string prefab, _) in before.Values)
+        {
+            prefabs.Add(prefab);
+        }
+
+        foreach ((string prefab, _) in after.Values)
+        {
+            prefabs.Add(prefab);
+        }
+
+        var countLines = new List<(int Delta, string Text)>();
+        foreach (string prefab in prefabs)
+        {
+            int oldCount = before.Values.Count(item => item.Prefab == prefab);
+            int newCount = after.Values.Count(item => item.Prefab == prefab);
+            if (oldCount != newCount)
+            {
+                countLines.Add((Math.Abs(newCount - oldCount), prefab + " " + oldCount + " -> " + newCount));
+            }
+        }
+
+        foreach ((int _, string text) in countLines.OrderByDescending(item => item.Delta).ThenBy(item => item.Text, StringComparer.Ordinal).Take(40))
+        {
+            lines.Add(text);
+        }
+
+        if (countLines.Count > 40)
+        {
+            lines.Add((countLines.Count - 40) + " other prefab counts changed.");
+        }
+
+        foreach (int id in before.Keys.Intersect(after.Keys).Order())
+        {
+            (string prefab, GameObjectRecord left) = before[id];
+            (_, GameObjectRecord right) = after[id];
+            if (prefab != "Minion")
+            {
+                continue;
+            }
+
+            string? sentence = MinionSentence(left, right);
+            if (sentence != null)
+            {
+                lines.Add(sentence);
+            }
+        }
+
+        int moves = 0;
+        foreach (int id in before.Keys.Intersect(after.Keys).Order())
+        {
+            (string prefab, GameObjectRecord left) = before[id];
+            (_, GameObjectRecord right) = after[id];
+            if (prefab == "Minion" || !Moved(left, right))
+            {
+                continue;
+            }
+
+            if (moves < 20)
+            {
+                lines.Add(prefab + " moved " + Place(left) + " -> " + Place(right) + ".");
+            }
+
+            moves++;
+        }
+
+        if (moves > 20)
+        {
+            lines.Add((moves - 20) + " other objects moved.");
+        }
+
+        var objectLines = new List<string>();
+        foreach (string prefab in prefabs)
+        {
+            List<GameObjectRecord> removed = before.Where(pair => pair.Value.Prefab == prefab && !after.ContainsKey(pair.Key)).Select(pair => pair.Value.Object).ToList();
+            List<GameObjectRecord> added = after.Where(pair => pair.Value.Prefab == prefab && !before.ContainsKey(pair.Key)).Select(pair => pair.Value.Object).ToList();
+            if (removed.Count == 0 && added.Count == 0)
+            {
+                continue;
+            }
+
+            if (removed.Count == added.Count && SamePlaces(removed, added))
+            {
+                objectLines.Add(prefab + " reissued " + removed.Count + " instance ids.");
+                continue;
+            }
+
+            if (added.Count > 0)
+            {
+                objectLines.Add(ObjectLine(prefab == "Minion" ? "Added duplicant" : "Added " + added.Count + " " + prefab, added));
+            }
+
+            if (removed.Count > 0)
+            {
+                objectLines.Add(ObjectLine(prefab == "Minion" ? "Removed duplicant" : "Removed " + removed.Count + " " + prefab, removed));
+            }
+        }
+
+        lines.AddRange(objectLines.Take(30));
+        if (objectLines.Count > 30)
+        {
+            lines.Add((objectLines.Count - 30) + " other added, removed, or reissued prefabs.");
+        }
+
+        SimSummary(older, newer, lines);
+        return lines;
+    }
+
+    private static string? MinionSentence(GameObjectRecord left, GameObjectRecord right)
+    {
+        var bits = new List<string>();
+        if (Moved(left, right))
+        {
+            bits.Add("moved " + Place(left) + " -> " + Place(right));
+        }
+
+        string role = Shown(left, "MinionResume", "currentRole");
+        string nextRole = Shown(right, "MinionResume", "currentRole");
+        if (role != nextRole)
+        {
+            bits.Add("role " + role + " -> " + nextRole);
+        }
+
+        string target = Shown(left, "MinionResume", "targetRole");
+        string nextTarget = Shown(right, "MinionResume", "targetRole");
+        if (target != nextTarget)
+        {
+            bits.Add("target role " + target + " -> " + nextTarget);
+        }
+
+        string hat = Shown(left, "MinionResume", "currentHat");
+        string nextHat = Shown(right, "MinionResume", "currentHat");
+        if (hat != nextHat)
+        {
+            bits.Add("hat " + hat + " -> " + nextHat);
+        }
+
+        double? xp = Real(left, "MinionResume", "totalExperienceGained");
+        double? nextXp = Real(right, "MinionResume", "totalExperienceGained");
+        if (xp != null && nextXp != null && Math.Abs(xp.Value - nextXp.Value) >= 0.05)
+        {
+            bits.Add("experience " + Format(xp.Value) + " -> " + Format(nextXp.Value));
+        }
+
+        int effects = Count(left, "Klei.AI.Effects", "saveLoadEffects");
+        int nextEffects = Count(right, "Klei.AI.Effects", "saveLoadEffects");
+        if (effects >= 0 && nextEffects >= 0 && effects != nextEffects)
+        {
+            bits.Add("effects " + effects + " -> " + nextEffects);
+        }
+
+        if (bits.Count == 0)
+        {
+            return null;
+        }
+
+        string name = Name(right) ?? Name(left) ?? "Duplicant";
+        return name + " " + string.Join(". ", bits) + ".";
+    }
+
+    private static void SimSummary(ColonySave older, ColonySave newer, List<string> lines)
+    {
+        if (!SimGrid.TryRead(older.Body.Sim, out SimGrid? before) || before == null
+            || !SimGrid.TryRead(newer.Body.Sim, out SimGrid? after) || after == null)
+        {
+            return;
+        }
+
+        if (before.Width != after.Width || before.Height != after.Height)
+        {
+            lines.Add("Sim " + before.Width + "x" + before.Height + " -> " + after.Width + "x" + after.Height + ".");
+            return;
+        }
+
+        int cells = before.CellCount;
+        int elementChanges = 0;
+        int other = 0;
+        var shifts = new Dictionary<long, int>();
+        for (int i = 0; i < cells; i++)
+        {
+            int from = before.Element(i);
+            int to = after.Element(i);
+            if (from != to)
+            {
+                elementChanges++;
+                long key = ((long)from << 32) | (uint)to;
+                shifts[key] = shifts.GetValueOrDefault(key) + 1;
+                continue;
+            }
+
+            bool disease = false;
+            if (before.HasDisease && after.HasDisease
+                && before.TryDisease(i, out int oldHash, out int oldCount)
+                && after.TryDisease(i, out int newHash, out int newCount))
+            {
+                disease = oldHash != newHash || oldCount != newCount;
+            }
+
+            if (before.Temperature(i) != after.Temperature(i)
+                || before.Mass(i) != after.Mass(i)
+                || before.Radiation(i) != after.Radiation(i)
+                || disease)
+            {
+                other++;
+            }
+        }
+
+        if (elementChanges == 0)
+        {
+            lines.Add("No cell changed element.");
+        }
+        else
+        {
+            IEnumerable<string> top = shifts
+                .OrderByDescending(pair => pair.Value)
+                .Take(6)
+                .Select(pair => ElementNames.NameOf((int)(pair.Key >> 32)) + " -> " + ElementNames.NameOf((int)pair.Key) + " " + pair.Value.ToString("N0", CultureInfo.InvariantCulture));
+            lines.Add(elementChanges.ToString("N0", CultureInfo.InvariantCulture) + " cells changed element. " + string.Join(", ", top) + ".");
+        }
+
+        if (other > 0)
+        {
+            lines.Add(other.ToString("N0", CultureInfo.InvariantCulture) + " cells changed temperature, mass, or radiation only.");
+        }
+    }
+
+    private static Dictionary<int, (string Prefab, GameObjectRecord Object)> Index(ColonySave save)
+    {
+        var map = new Dictionary<int, (string, GameObjectRecord)>();
+        foreach (PrefabGroup group in save.Body.Groups)
+        {
+            foreach (GameObjectRecord obj in group.Objects)
+            {
+                int id = InstanceId(obj);
+                if (id != 0)
+                {
+                    map[id] = (group.Name, obj);
+                }
+            }
+        }
+
+        return map;
+    }
+
+    private static int InstanceId(GameObjectRecord obj)
+    {
+        foreach (ComponentRecord component in obj.Components)
+        {
+            if (component.TypeName.Contains("KPrefabID", StringComparison.Ordinal)
+                && component.Body is KObj body
+                && body.Find("InstanceID") is KNumber number)
+            {
+                return (int)number.Signed;
+            }
+        }
+
+        return 0;
+    }
+
+    private static bool Moved(GameObjectRecord left, GameObjectRecord right)
+    {
+        return Math.Abs(left.X - right.X) > 0.05f || Math.Abs(left.Y - right.Y) > 0.05f;
+    }
+
+    private static bool SamePlaces(List<GameObjectRecord> left, List<GameObjectRecord> right)
+    {
+        static string Key(GameObjectRecord obj) => Place(obj);
+        return left.Select(Key).OrderBy(key => key, StringComparer.Ordinal)
+            .SequenceEqual(right.Select(Key).OrderBy(key => key, StringComparer.Ordinal));
+    }
+
+    private static string ObjectLine(string title, List<GameObjectRecord> objects)
+    {
+        List<GameObjectRecord> ordered = objects.OrderBy(obj => obj.Y).ThenBy(obj => obj.X).ToList();
+        var places = new List<string>();
+        foreach (GameObjectRecord obj in ordered.Take(8))
+        {
+            string? name = Name(obj);
+            places.Add(name == null ? Place(obj) : name + " at " + Place(obj));
+        }
+
+        string tail = ordered.Count > 8 ? " and " + (ordered.Count - 8) + " more" : "";
+        return title + ": " + string.Join("; ", places) + tail + ".";
+    }
+
+    private static string Place(GameObjectRecord obj)
+    {
+        return obj.X.ToString("0.#", CultureInfo.InvariantCulture) + ", " + obj.Y.ToString("0.#", CultureInfo.InvariantCulture);
+    }
+
+    private static string? Name(GameObjectRecord obj)
+    {
+        foreach (string type in new[] { "MinionIdentity", "KPrefabID" })
+        {
+            KValue? value = Member(obj, type, "name");
+            if (value is KText text && !string.IsNullOrEmpty(text.Value))
+            {
+                return text.Value;
+            }
+        }
+
+        return null;
+    }
+
+    private static string Shown(GameObjectRecord obj, string type, string name)
+    {
+        return Member(obj, type, name) switch
+        {
+            KText text when string.IsNullOrEmpty(text.Value) || text.Value == "NoRole" => "none",
+            KText text => text.Value ?? "none",
+            KNull or null => "none",
+            KValue other => other.Summarize(),
+        };
+    }
+
+    private static double? Real(GameObjectRecord obj, string type, string name)
+    {
+        return Member(obj, type, name) is KReal real ? real.Value : null;
+    }
+
+    private static int Count(GameObjectRecord obj, string type, string name)
+    {
+        return Member(obj, type, name) switch
+        {
+            KSequence sequence => sequence.Items.Count,
+            KPod pod => pod.Count,
+            _ => -1,
+        };
+    }
+
+    private static KValue? Member(GameObjectRecord obj, string type, string name)
+    {
+        foreach (ComponentRecord component in obj.Components)
+        {
+            if (component.TypeName == type && component.Body is KObj body)
+            {
+                return body.Find(name);
+            }
+        }
+
+        return null;
+    }
+
+    private static long? Setting(ColonySave save, string name)
+    {
+        return save.Body.Settings.Find(name) is KNumber number ? number.Signed : null;
+    }
+
+    private static int HeaderInt(ColonySave save, string name)
+    {
+        using JsonDocument document = JsonDocument.Parse(save.HeaderJson);
+        if (!document.RootElement.TryGetProperty(name, out JsonElement value))
+        {
+            return 0;
+        }
+
+        return value.TryGetInt32(out int number) ? number : 0;
+    }
+
+    private static string Format(double value)
+    {
+        return value.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+}

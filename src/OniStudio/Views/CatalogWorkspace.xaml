@@ -1,0 +1,26 @@
+<UserControl x:Class="OniStudio.Views.CatalogWorkspace"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Background="{DynamicResource App.Background}">
+        <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="14,10">
+            <WrapPanel VerticalAlignment="Center">
+                <TextBlock Text="Category:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource App.Muted}"/>
+                <ComboBox x:Name="CategoryBox" Width="195" Margin="0,0,12,0" SelectionChanged="FilterChanged">
+                    <ComboBoxItem Content="Elements" IsSelected="True"/>
+                    <ComboBoxItem Content="Skills (Model &amp; DLC)"/>
+                    <ComboBoxItem Content="Personalities (CSV)"/>
+                    <ComboBoxItem Content="Clothing Blueprints"/>
+                    <ComboBoxItem Content="Bionic Boosters"/>
+                    <ComboBoxItem Content="Traits"/>
+                    <ComboBoxItem Content="Geyser Physics"/>
+                    <ComboBoxItem Content="Techs"/>
+                    <ComboBoxItem Content="Prefabs &amp; Anims"/>
+                </ComboBox>
+                <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource App.Muted}"/>
+                <TextBox x:Name="QueryBox" Width="260" TextChanged="FilterChanged"/>
+                <TextBlock x:Name="CountText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource App.Muted}"/>
+            </WrapPanel>
+        </Border>
+        <ListBox x:Name="CatalogList" Margin="14"/>
+    </DockPanel>
+</UserControl>

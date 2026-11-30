@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\OniSave\OniSave.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\OniStudio.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>Oni Studio</Product>
+    <Company>Hartonomous</Company>
+    <Description>Modern, zero-copy Oxygen Not Included save editor with live game metadata harvesting, HD map editor, and phase-stable material spawner.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\OniStudio.ico" />
+  </ItemGroup>
+
+</Project>

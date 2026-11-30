@@ -1,0 +1,21 @@
+# Build artifacts
+bin/
+obj/
+publish/
+*.user
+*.suo
+*.cache
+
+# Visual Studio & IDE
+.vs/
+.vscode/
+.idea/
+
+# Test results & temporary files
+TestResults/
+*.trx
+*.coverage
+*.sav
+*.tmp
+artifacts/
+.cloudflare/

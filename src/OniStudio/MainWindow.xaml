@@ -1,0 +1,94 @@
+<Window x:Class="OniStudio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:OniStudio"
+        Title="Oni Studio"
+        Icon="pack://application:,,,/OniStudio;component/Assets/OniStudio.ico"
+        Height="960"
+        Width="1680"
+        MinHeight="680"
+        MinWidth="1120"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnWindowKeyDown"
+        Closing="OnWindowClosing">
+    <Window.Resources>
+        <local:PreviewImageConverter x:Key="PreviewImage"/>
+    </Window.Resources>
+    <DockPanel>
+        <!-- Top Command Bar -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="12,8">
+            <DockPanel LastChildFill="False">
+                <Button DockPanel.Dock="Left" Content="Open" Click="OpenClick" Margin="0,0,6,0" ToolTip="Open .sav file (Ctrl+O)"/>
+                <Button DockPanel.Dock="Left" Content="Save" Style="{StaticResource AccentButton}" Click="QuickSaveClick" Margin="0,0,6,0"
+                        ToolTip="Save directly (Ctrl+S — creates a .edited.sav copy on first save so the original stays untouched)."/>
+                <Button DockPanel.Dock="Left" Content="Save As" Click="SaveClick" Margin="0,0,6,0" ToolTip="Save colony as… (Ctrl+Shift+S)"/>
+                <Button DockPanel.Dock="Left" Content="New Copy" Click="NewClick" Margin="0,0,14,0" ToolTip="Clone to a new save file (Ctrl+N)"/>
+
+                <TextBlock DockPanel.Dock="Left" Text="Colony" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource App.Muted}"/>
+                <ComboBox x:Name="ColonyPicker" DockPanel.Dock="Left" Width="460" Margin="0,0,14,0" SelectionChanged="ColonyChanged"
+                          IsSynchronizedWithCurrentItem="False">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Image Width="64" Height="36" Stretch="Uniform" Margin="0,2,8,2">
+                                    <Image.Style>
+                                        <Style TargetType="Image">
+                                            <Setter Property="Source" Value="{Binding Preview, Converter={StaticResource PreviewImage}}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Preview}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Image.Style>
+                                </Image>
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock DockPanel.Dock="Left" Text="Asteroid" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource App.Muted}"/>
+                <ComboBox x:Name="WorldPicker" DockPanel.Dock="Left" Width="280" Margin="0,0,12,0" SelectionChanged="WorldChanged"/>
+
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="Settings" Click="SettingsClick" Margin="6,0,0,0" ToolTip="Configure ONI install folder, auto-backups, and cache"/>
+                <Button x:Name="ThemeButton" DockPanel.Dock="Right" Content="Light Theme" Click="ToggleThemeClick" Margin="8,0,0,0"/>
+                <Border x:Name="UnsavedBadge" DockPanel.Dock="Right" Background="#B87A18" CornerRadius="10" Padding="8,2" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock Text="UNSAVED" FontSize="10" FontWeight="Bold" Foreground="White"/>
+                </Border>
+                <TextBlock x:Name="DlcBadge" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource App.Muted}" FontSize="12" Margin="0,0,8,0"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Bottom Status Bar -->
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,1,0,0" Padding="12,6">
+            <DockPanel>
+                <TextBlock x:Name="ColonySummary" DockPanel.Dock="Right" Foreground="{DynamicResource App.Muted}" FontSize="12"/>
+                <TextBlock x:Name="StatusText" Text="Starting Oni Studio…" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Left Navigation Rail -->
+        <Border DockPanel.Dock="Left" Width="190" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,1,0" Padding="4,10">
+            <StackPanel>
+                <TextBlock Text="WORKSPACES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="16,2,0,8"/>
+                <RadioButton x:Name="NavMap" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Map &amp; Terrain" IsChecked="True" Checked="NavChanged"/>
+                <RadioButton x:Name="NavDuplicants" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Duplicants" Checked="NavChanged"/>
+                <RadioButton x:Name="NavSpawner" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Item Spawner" Checked="NavChanged"/>
+                <RadioButton x:Name="NavResources" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Resources &amp; Critters" Checked="NavChanged"/>
+                <RadioButton x:Name="NavSchedules" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Schedules" Checked="NavChanged"/>
+                <RadioButton x:Name="NavWorld" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Colony &amp; World" Checked="NavChanged"/>
+                <RadioButton x:Name="NavGeysers" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Geysers &amp; Vents" Checked="NavChanged"/>
+
+                <Border Height="1" Background="{DynamicResource App.Line}" Margin="12,12,12,10"/>
+                <TextBlock Text="INSPECT &amp; TOOLS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="16,0,0,8"/>
+                <RadioButton x:Name="NavHistory" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Save History" Checked="NavChanged"/>
+                <RadioButton x:Name="NavRaw" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Raw Inspector" Checked="NavChanged"/>
+                <RadioButton x:Name="NavCatalog" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Game Catalog" Checked="NavChanged"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Active Workspace Host -->
+        <ContentPresenter x:Name="WorkspaceHost"/>
+    </DockPanel>
+</Window>

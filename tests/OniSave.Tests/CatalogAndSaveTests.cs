@@ -1,0 +1,133 @@
+using OniSave.Host;
+using OniSave.Save;
+using OniSave.Sim;
+using OniSave.Studio;
+using Xunit;
+using ColonyFile = OniSave.Save.ColonyFile;
+
+namespace OniSave.Tests;
+
+public sealed class CatalogAndSaveTests
+{
+    [Fact]
+    public void CatalogHarvestsSkillsClothingGeysersAndBoostersAndCachesCleanly()
+    {
+        string? install = GameAssemblies.FindInstall();
+        if (install == null) return;
+
+        GameCatalog catalog = GameCatalog.LoadFresh(install);
+        ElementCatalog elements = ElementCatalog.LoadFresh(install);
+
+        Assert.True(catalog.PersonalitySpecs.Count >= 40);
+        Assert.True(catalog.SkillInfos.Count >= 40);
+        Assert.True(catalog.ClothingItems.Count >= 400);
+        Assert.True(catalog.GeyserSpecs.Count >= 15, $"Expected 15+ geyser specs, got {catalog.GeyserSpecs.Count}");
+        Assert.True(catalog.BionicBoosters.Count >= 15, $"Expected 15+ bionic boosters, got {catalog.BionicBoosters.Count}");
+
+        // Organic Minion must NEVER receive Bionic-only skills
+        IReadOnlyList<GameCatalog.SkillInfo> organicSkills = catalog.GetSkillsFor(SaveContext.OrganicModel, null);
+        Assert.DoesNotContain(organicSkills, s => s.Id.StartsWith("Bionics", StringComparison.OrdinalIgnoreCase));
+
+        // BionicMinion gets Bionic skills
+        IReadOnlyList<GameCatalog.SkillInfo> bionicSkills = catalog.GetSkillsFor(SaveContext.BionicModel, null);
+        Assert.Contains(bionicSkills, s => s.Id.StartsWith("Bionics", StringComparison.OrdinalIgnoreCase));
+
+        // Geyser output calculation sanity check
+        var sampleGeyser = new GeyserRecord
+        {
+            TypeId = "steam",
+            RateRoll = 0.5f,
+            IterationLengthRoll = 0.5f,
+            IterationPercentRoll = 0.5f,
+            YearLengthRoll = 0.5f,
+            YearPercentRoll = 0.5f,
+        };
+        Assert.True(GeyserService.TryComputeOutput(sampleGeyser, catalog, elements, out GeyserOutputStats stats));
+        Assert.Equal("Steam", stats.ElementName);
+        Assert.True(stats.EruptionGramsPerSec > 500f);
+        Assert.True(stats.AverageKgPerCycle > 100f);
+
+        // Cache round-trip
+        string tmp = Path.Combine(Path.GetTempPath(), $"oni_cat_test_{Guid.NewGuid():N}.json");
+        try
+        {
+            catalog.WriteCache(tmp);
+            GameCatalog? reloaded = GameCatalog.ReadCache(tmp);
+            Assert.NotNull(reloaded);
+            Assert.Equal(catalog.ClothingItems.Count, reloaded!.ClothingItems.Count);
+            Assert.Equal(catalog.GeyserSpecs.Count, reloaded.GeyserSpecs.Count);
+            Assert.Equal(catalog.BionicBoosters.Count, reloaded.BionicBoosters.Count);
+        }
+        finally
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
+    }
+
+    [Fact]
+    public void SaveMutationsRoundTripThroughKleiDeserializer()
+    {
+        string? install = GameAssemblies.FindInstall();
+        if (install == null) return;
+
+        IReadOnlyList<ColonyFile> colonies = ColonyFiles.Discover();
+        if (colonies.Count == 0) return;
+
+        GameCatalog catalog = GameCatalog.LoadFresh(install);
+        ElementCatalog elements = ElementCatalog.LoadFresh(install);
+        ColonySave save = ColonySave.Load(colonies[0].Path);
+
+        IReadOnlyList<GameObjectRecord> dupes = DuplicantService.GetDuplicants(save);
+        Assert.NotEmpty(dupes);
+
+        // 1. Super Saiyan Meep appearance + model-safe skills
+        GameObjectRecord d = dupes[0];
+        DuplicantService.MakeSuperSaiyanMeep(save, d, catalog, 1000);
+        Assert.Equal(21, DuplicantService.GetAccessorySlot(d, "hair"));
+        Assert.Equal(3, DuplicantService.GetAccessorySlot(d, "headshape"));
+        Assert.Equal(5, DuplicantService.GetAccessorySlot(d, "eyes"));
+        Assert.Equal("TopStandardYellow", DuplicantService.GetOutfitItem(d, "DupeTops", catalog));
+
+        if (!SaveContext.IsBionic(save, d))
+        {
+            Assert.DoesNotContain(DuplicantService.GetMasteredSkills(d), s => s.StartsWith("Bionics", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 2. Interactive schedule block painting
+        List<ScheduleSummary> schedules = ScheduleService.GetSchedules(save);
+        if (schedules.Count > 0)
+        {
+            ScheduleService.SetScheduleBlock(schedules[0].RawSchedule, 0, "Recreation");
+            Assert.Equal("Recreation", ScheduleService.GetSchedules(save)[0].Blocks[0]);
+        }
+
+        // 3. State-stable material spawning
+        float safeLo2 = InventoryService.ResolveSafeTemperatureK(elements, "LiquidOxygen");
+        Assert.True(InventoryService.SpawnToWorld(save, elements, "LiquidOxygen", 5000f, safeLo2, 120.5f, 150f));
+
+        // 4. Colony analysis (debris + storage + world tiles), conduit flush, and cluster inspection
+        SimGrid.TryRead(save.Body.Sim, out SimGrid? grid);
+        List<ColonyWorld> worlds = ColonyWorlds.Read(save);
+        List<ResourceAuditRow> audit = ColonyAnalyzerService.GetResourceSummary(save, elements, catalog, grid, worlds.FirstOrDefault());
+        Assert.NotEmpty(audit);
+        Assert.Contains(audit, r => r.WorldTilesKg > 0);
+
+        List<AsteroidSummary> asteroids = ClusterService.GetAsteroids(save, catalog);
+        Assert.NotEmpty(asteroids);
+        _ = ColonyAnalyzerService.EmptyConduitFlow(save, liquid: false);
+        _ = ColonyAnalyzerService.EmptyConduitFlow(save, liquid: true);
+
+        // 5. Write & validate with Klei's real deserializer
+        string tmpSav = Path.Combine(Path.GetTempPath(), $"oni_roundtrip_{Guid.NewGuid():N}.sav");
+        try
+        {
+            File.WriteAllBytes(tmpSav, save.Write());
+            GameAssemblies ga = GameAssemblies.Load(install);
+            _ = ga.ReadSave(tmpSav);
+        }
+        finally
+        {
+            if (File.Exists(tmpSav)) File.Delete(tmpSav);
+        }
+    }
+}
