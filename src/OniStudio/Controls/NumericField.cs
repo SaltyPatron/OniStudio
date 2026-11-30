@@ -32,10 +32,11 @@ public sealed class NumericField : StackPanel
     {
         Orientation = Orientation.Horizontal;
         VerticalAlignment = VerticalAlignment.Center;
+        if (min > max) (min, max) = (max, min);
         _min = min;
         _max = max;
         _allowDecimals = allowDecimals;
-        _lastValid = Math.Clamp(initialValue, min, max);
+        _lastValid = double.IsFinite(initialValue) ? Math.Clamp(initialValue, min, max) : Math.Clamp(0, min, max);
 
         if (!string.IsNullOrEmpty(label))
         {
@@ -143,7 +144,7 @@ public sealed class NumericField : StackPanel
         set
         {
             _suppress = true;
-            _lastValid = Math.Clamp(value, _min, _max);
+            _lastValid = double.IsFinite(value) ? Math.Clamp(value, _min, _max) : Math.Clamp(0, _min, _max);
             _box.Text = Format(_lastValid);
             _box.ClearValue(Control.BorderBrushProperty);
             _suppress = false;

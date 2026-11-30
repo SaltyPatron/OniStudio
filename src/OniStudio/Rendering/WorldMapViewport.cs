@@ -228,7 +228,7 @@ public sealed class WorldMapViewport : FrameworkElement
 
     public void FitWorld()
     {
-        if (_world == null || ActualWidth <= 10 || ActualHeight <= 10) return;
+        if (_world == null || _world.Width <= 0 || _world.Height <= 0 || ActualWidth <= 10 || ActualHeight <= 10) return;
         double zx = (ActualWidth - 24) / _world.Width;
         double zy = (ActualHeight - 24) / _world.Height;
         _pixelsPerCell = Math.Clamp(Math.Min(zx, zy), MinZoom, MaxZoom);
@@ -379,6 +379,7 @@ public sealed class WorldMapViewport : FrameworkElement
                 if (px1 <= px0) continue;
 
                 int simX = simOffX + cx;
+                if (!_grid.Contains(simX, simY)) continue;
                 int simIdx = _grid.Index(simX, simY);
                 bool fogged = false;
                 if (showFog)
@@ -410,6 +411,7 @@ public sealed class WorldMapViewport : FrameworkElement
                 {
                     uint baseCol = atlas.GetElementColor(elemHash, "Gas");
                     float mass = _grid.Mass(simIdx);
+                    if (!float.IsFinite(mass)) mass = 0f;
                     float alpha = Math.Clamp(0.18f + (mass / 2.2f) * 0.42f, 0.14f, 0.65f);
                     uint blended = BlendOverBg(baseCol, alpha, 0xFF151C26);
                     if (fogged) blended = DimColor(blended);
@@ -421,14 +423,16 @@ public sealed class WorldMapViewport : FrameworkElement
                 {
                     uint baseCol = atlas.GetElementColor(elemHash, "Liquid");
                     float mass = _grid.Mass(simIdx);
+                    if (!float.IsFinite(mass)) mass = 0f;
                     float maxMass = member.MaxMass > 1f ? member.MaxMass : 1000f;
                     float fill = Math.Clamp(mass / maxMass, 0.18f, 1f);
                     // If cell directly above is also liquid or solid, fill 100%
-                    bool cappedAbove = cy + 1 < wHeight && IsLiquidOrSolid(_grid.Element(_grid.Index(simX, simY + 1)));
+                    bool cappedAbove = cy + 1 < wHeight && _grid.Contains(simX, simY + 1) && IsLiquidOrSolid(_grid.Element(_grid.Index(simX, simY + 1)));
                     if (cappedAbove) fill = 1f;
 
                     int cellH = py1 - py0;
-                    int liquidTop = cappedAbove ? py0 : py1 - Math.Max(2, (int)Math.Round(cellH * fill));
+                    int liqH = Math.Clamp((int)Math.Round(cellH * fill), Math.Min(2, cellH), cellH);
+                    int liquidTop = cappedAbove ? py0 : Math.Clamp(py1 - liqH, py0, py1);
                     if (liquidTop > py0)
                     {
                         FillRect(_pixelScratch, vpW, px0, py0, px1, liquidTop, fogged ? 0xFF0A0E15 : 0xFF141B25);
@@ -449,11 +453,12 @@ public sealed class WorldMapViewport : FrameworkElement
                 }
 
                 // SOLID TERRAIN: Render ONI's actual seamless 128×128 terrain textures!
-                bool hasTile = atlas.TryGetTerrainTile(elemHash, out byte[] tilePixels);
-                bool edgeTop = _pixelsPerCell >= 7 && (cy + 1 < wHeight && !IsSolid(_grid.Element(_grid.Index(simX, simY + 1))));
-                bool edgeBottom = _pixelsPerCell >= 7 && (cy > 0 && !IsSolid(_grid.Element(_grid.Index(simX, simY - 1))));
-                bool edgeLeft = _pixelsPerCell >= 7 && (cx > 0 && !IsSolid(_grid.Element(_grid.Index(simX - 1, simY))));
-                bool edgeRight = _pixelsPerCell >= 7 && (cx + 1 < wWidth && !IsSolid(_grid.Element(_grid.Index(simX + 1, simY))));
+                bool hasTile = atlas.TryGetTerrainTile(elemHash, out byte[] tilePixels)
+                    && tilePixels.Length >= GameAssetAtlas.TileSize * GameAssetAtlas.TileSize * 4;
+                bool edgeTop = _pixelsPerCell >= 7 && cy + 1 < wHeight && _grid.Contains(simX, simY + 1) && !IsSolid(_grid.Element(_grid.Index(simX, simY + 1)));
+                bool edgeBottom = _pixelsPerCell >= 7 && cy > 0 && _grid.Contains(simX, simY - 1) && !IsSolid(_grid.Element(_grid.Index(simX, simY - 1)));
+                bool edgeLeft = _pixelsPerCell >= 7 && cx > 0 && _grid.Contains(simX - 1, simY) && !IsSolid(_grid.Element(_grid.Index(simX - 1, simY)));
+                bool edgeRight = _pixelsPerCell >= 7 && cx + 1 < wWidth && _grid.Contains(simX + 1, simY) && !IsSolid(_grid.Element(_grid.Index(simX + 1, simY)));
 
                 if (hasTile && _pixelsPerCell >= 6)
                 {
@@ -951,20 +956,20 @@ public sealed class WorldMapViewport : FrameworkElement
 
     private uint ComputeOverlayColor(int simIdx, GameAssetAtlas atlas)
     {
-        if (_grid == null) return 0xFF10151C;
+        if (_grid == null || (uint)simIdx >= (uint)_grid.CellCount) return 0xFF10151C;
         switch (Overlay)
         {
             case MapOverlay.Temperature:
                 {
                     float tempK = _grid.Temperature(simIdx);
-                    if (tempK <= 0.1f) return 0xFF10151C;
+                    if (!float.IsFinite(tempK) || tempK <= 0.1f) return 0xFF10151C;
                     float c = tempK - 273.15f;
                     return ThermalRamp(c);
                 }
             case MapOverlay.Mass:
                 {
                     float mass = _grid.Mass(simIdx);
-                    if (mass <= 0f) return 0xFF10151C;
+                    if (!float.IsFinite(mass) || mass <= 0f) return 0xFF10151C;
                     double t = Math.Clamp(Math.Log10(mass + 1.0) / 4.0, 0.0, 1.0);
                     return LerpColor(0xFF16243A, 0xFFF4C542, t);
                 }
@@ -981,7 +986,7 @@ public sealed class WorldMapViewport : FrameworkElement
             case MapOverlay.Radiation:
                 {
                     float rad = _grid.Radiation(simIdx);
-                    if (rad <= 0.01f) return 0xFF121820;
+                    if (!float.IsFinite(rad) || rad <= 0.01f) return 0xFF121820;
                     double t = Math.Clamp(Math.Log10(rad + 1.0) / 3.5, 0.0, 1.0);
                     return LerpColor(0xFF143C32, 0xFF39FF88, t);
                 }
@@ -1168,7 +1173,7 @@ public sealed class WorldMapViewport : FrameworkElement
         _leftDown = false;
         ReleaseMouseCapture();
 
-        if (_world == null || _grid == null) return;
+        if (_world == null || _grid == null || _world.Width <= 0 || _world.Height <= 0) return;
         (int cx, int cy) = ScreenToCell(e.GetPosition(this));
         cx = Math.Clamp(cx, 0, _world.Width - 1);
         cy = Math.Clamp(cy, 0, _world.Height - 1);
@@ -1296,6 +1301,14 @@ public sealed class WorldMapViewport : FrameworkElement
 
     private static void FillRect(byte[] buffer, int strideW, int x0, int y0, int x1, int y1, uint argb)
     {
+        if (strideW <= 0 || buffer.Length < strideW * 4) return;
+        int maxH = buffer.Length / (strideW * 4);
+        x0 = Math.Clamp(x0, 0, strideW);
+        x1 = Math.Clamp(x1, 0, strideW);
+        y0 = Math.Clamp(y0, 0, maxH);
+        y1 = Math.Clamp(y1, 0, maxH);
+        if (x1 <= x0 || y1 <= y0) return;
+
         byte b = (byte)(argb & 0xFF);
         byte g = (byte)((argb >> 8) & 0xFF);
         byte r = (byte)((argb >> 16) & 0xFF);

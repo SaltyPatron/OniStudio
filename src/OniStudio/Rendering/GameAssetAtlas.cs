@@ -278,11 +278,14 @@ public sealed class GameAssetAtlas : IDisposable
 
     private static BitmapSource? CropSprite(byte[] pixels, int atlasW, int atlasH, KAnimFrame frame)
     {
+        if (atlasW <= 1 || atlasH <= 1 || pixels.Length < (long)atlasW * atlasH * 4) return null;
+        if (!float.IsFinite(frame.U0) || !float.IsFinite(frame.U1) || !float.IsFinite(frame.V0) || !float.IsFinite(frame.V1)) return null;
+
         // KAnim BILD UV coordinates are top-down (V=0 at top, V=1 at bottom), while decoded Unity DXT buffers
         // store row 0 at the bottom. Convert top-down Y directly to Unity buffer row once (avoiding double Y-flip).
-        int x0 = Math.Clamp((int)MathF.Floor(MathF.Min(frame.U0, frame.U1) * atlasW), 0, Math.Max(0, atlasW - 1));
+        int x0 = Math.Clamp((int)MathF.Floor(MathF.Min(frame.U0, frame.U1) * atlasW), 0, atlasW - 1);
         int x1 = Math.Clamp((int)MathF.Ceiling(MathF.Max(frame.U0, frame.U1) * atlasW), x0 + 1, atlasW);
-        int y0 = Math.Clamp((int)MathF.Floor(MathF.Min(frame.V0, frame.V1) * atlasH), 0, Math.Max(0, atlasH - 1));
+        int y0 = Math.Clamp((int)MathF.Floor(MathF.Min(frame.V0, frame.V1) * atlasH), 0, atlasH - 1);
         int y1 = Math.Clamp((int)MathF.Ceiling(MathF.Max(frame.V0, frame.V1) * atlasH), y0 + 1, atlasH);
         int w = x1 - x0;
         int h = y1 - y0;
@@ -534,9 +537,12 @@ public sealed class GameAssetAtlas : IDisposable
 
     private static uint SampleFrameColor(byte[] pixels, int w, int h, KAnimFrame frame)
     {
-        int x0 = Math.Clamp((int)MathF.Round(MathF.Min(frame.U0, frame.U1) * w), 0, Math.Max(w - 1, 0));
+        if (w <= 0 || h <= 0 || pixels.Length < (long)w * h * 4) return 0;
+        if (!float.IsFinite(frame.U0) || !float.IsFinite(frame.U1) || !float.IsFinite(frame.V0) || !float.IsFinite(frame.V1)) return 0;
+
+        int x0 = Math.Clamp((int)MathF.Round(MathF.Min(frame.U0, frame.U1) * w), 0, w - 1);
         int x1 = Math.Clamp((int)MathF.Round(MathF.Max(frame.U0, frame.U1) * w), x0 + 1, w);
-        int y0 = Math.Clamp((int)MathF.Round(MathF.Min(frame.V0, frame.V1) * h), 0, Math.Max(h - 1, 0));
+        int y0 = Math.Clamp((int)MathF.Round(MathF.Min(frame.V0, frame.V1) * h), 0, h - 1);
         int y1 = Math.Clamp((int)MathF.Round(MathF.Max(frame.V0, frame.V1) * h), y0 + 1, h);
 
         long rSum = 0, gSum = 0, bSum = 0, weight = 0;

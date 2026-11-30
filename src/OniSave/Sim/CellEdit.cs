@@ -441,10 +441,12 @@ public static class CellEdit
 
     private static void Bounds(ColonyWorld world, int x0, int y0, int x1, int y1, out int left, out int bottom, out int right, out int top)
     {
-        left = Math.Clamp(Math.Min(x0, x1), 0, world.Width - 1);
-        right = Math.Clamp(Math.Max(x0, x1), 0, world.Width - 1);
-        bottom = Math.Clamp(Math.Min(y0, y1), 0, world.Height - 1);
-        top = Math.Clamp(Math.Max(y0, y1), 0, world.Height - 1);
+        int maxX = Math.Max(0, world.Width - 1);
+        int maxY = Math.Max(0, world.Height - 1);
+        left = Math.Clamp(Math.Min(x0, x1), 0, maxX);
+        right = Math.Clamp(Math.Max(x0, x1), 0, maxX);
+        bottom = Math.Clamp(Math.Min(y0, y1), 0, maxY);
+        top = Math.Clamp(Math.Max(y0, y1), 0, maxY);
     }
 
     private static bool TryIndex(SimGrid grid, ColonyWorld world, int localX, int localY, out int index)

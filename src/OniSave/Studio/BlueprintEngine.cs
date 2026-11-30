@@ -301,10 +301,12 @@ public static class BlueprintEngine
         int y1,
         string name)
     {
-        int left = Math.Clamp(Math.Min(x0, x1), 0, world.Width - 1);
-        int right = Math.Clamp(Math.Max(x0, x1), 0, world.Width - 1);
-        int bottom = Math.Clamp(Math.Min(y0, y1), 0, world.Height - 1);
-        int top = Math.Clamp(Math.Max(y0, y1), 0, world.Height - 1);
+        int maxX = Math.Max(0, world.Width - 1);
+        int maxY = Math.Max(0, world.Height - 1);
+        int left = Math.Clamp(Math.Min(x0, x1), 0, maxX);
+        int right = Math.Clamp(Math.Max(x0, x1), 0, maxX);
+        int bottom = Math.Clamp(Math.Min(y0, y1), 0, maxY);
+        int top = Math.Clamp(Math.Max(y0, y1), 0, maxY);
         int width = right - left + 1;
         int height = top - bottom + 1;
         int ox = ColonyWorlds.WorldOriginX(world);

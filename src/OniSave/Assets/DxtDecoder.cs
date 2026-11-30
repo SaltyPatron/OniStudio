@@ -25,6 +25,11 @@ public static class DxtDecoder
 
     public static byte[] Decode(ReadOnlySpan<byte> source, int width, int height, int format)
     {
+        if (width <= 0 || height <= 0 || (long)width * height > 64_000_000L)
+        {
+            return [];
+        }
+
         var pixels = new byte[width * height * 4];
         switch (format)
         {
