@@ -360,6 +360,7 @@ public sealed partial class GameCatalog
         Harvest(assemblies.Serialization.GetType("DlcManager"));
         Harvest(assemblies.Game.GetType("MinionConfig"));
         Harvest(assemblies.Game.GetType("BionicMinionConfig"));
+        foreach (var type in assemblies.Require("TUNING.EQUIPMENT").GetNestedTypes()) Harvest(type);
         Harvest(assemblies.Game.GetType("GameTags"));
         Harvest(assemblies.Game.GetType("GameTags+Minions+Models"));
         return map;
@@ -381,7 +382,7 @@ public sealed partial class GameCatalog
             }
 
             MethodBodyBlock body = pe.GetMethodBody(md.RelativeVirtualAddress);
-            List<RichOp> ops = DecodeRichIL(reader, body.GetILReader(), staticValues);
+            List<RichOp> ops = DecodeRichIL(reader, body.GetILReader(), staticValues, skipAlternative: true);
 
             var stack = new Stack<object?>();
             var deprecatedIds = new HashSet<string>(StringComparer.Ordinal);
@@ -888,7 +889,7 @@ public sealed partial class GameCatalog
         int PopCount = 0,
         int PushCount = 0);
 
-    private static List<RichOp> DecodeRichIL(MetadataReader reader, BlobReader il, Dictionary<string, object?> staticValues)
+    private static List<RichOp> DecodeRichIL(MetadataReader reader, BlobReader il, Dictionary<string, object?> staticValues, bool skipAlternative = false)
     {
         var list = new List<RichOp>();
         while (il.RemainingBytes > 0)
@@ -929,6 +930,12 @@ public sealed partial class GameCatalog
 
             switch (op)
             {
+                // A conditional expression creates one argument. Follow one arm of the
+                // perk-list expression to its join instead of pushing both lists.
+                case 0x2B or 0x38 when skipAlternative:
+                    int displacement = op == 0x2B ? il.ReadSByte() : il.ReadInt32();
+                    if (displacement > 0 && displacement <= il.RemainingBytes) il.Offset += displacement;
+                    break;
                 case 0x14: // ldnull
                     list.Add(new RichOp(RichKind.PushNull));
                     break;
@@ -973,11 +980,11 @@ public sealed partial class GameCatalog
                         {
                             if (staticValues.TryGetValue($"{decl}.{name}", out object? val) || staticValues.TryGetValue($"{Short(decl)}.{name}", out val))
                             {
-                                list.Add(new RichOp(RichKind.PushConst, Value: val));
+                                list.Add(new RichOp(RichKind.PushConst, Value: val, DeclaringName: Short(decl), MemberName: name));
                             }
                             else
                             {
-                                list.Add(new RichOp(RichKind.PushConst, Value: name));
+                                list.Add(new RichOp(RichKind.PushConst, Value: name, DeclaringName: Short(decl), MemberName: name));
                             }
                         }
                         else
@@ -995,12 +1002,12 @@ public sealed partial class GameCatalog
                         break;
                     }
                 case 0x80: // stsfld
-                    il.ReadInt32();
-                    list.Add(new RichOp(RichKind.Pop));
+                    var field = ResolveFieldName(reader, il.ReadInt32());
+                    list.Add(new RichOp(RichKind.Pop, DeclaringName: Short(field.Item1), MemberName: field.Item2));
                     break;
                 case 0x8D: // newarr
-                    il.ReadInt32();
-                    list.Add(new RichOp(RichKind.NewArr));
+                    var arrayType = ParentName(reader, MetadataTokens.EntityHandle(il.ReadInt32()));
+                    list.Add(new RichOp(RichKind.NewArr, DeclaringName: arrayType));
                     break;
                 case 0xA2: // stelem.ref
                     list.Add(new RichOp(RichKind.Stelem));
@@ -1039,7 +1046,7 @@ public sealed partial class GameCatalog
 
                         int pop = GetOpPop(op);
                         int push = GetOpPush(op);
-                        list.Add(new RichOp(RichKind.Other, PopCount: Math.Max(0, pop), PushCount: Math.Max(0, push)));
+                        list.Add(new RichOp(RichKind.Other, Value: op, PopCount: Math.Max(0, pop), PushCount: Math.Max(0, push)));
                         break;
                     }
             }

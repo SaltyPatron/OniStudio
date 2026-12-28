@@ -38,9 +38,12 @@ public sealed class UnityAssetArchive : IDisposable
     }
 
     public static UnityAssetArchive? Open(string installDirectory, HashSet<string>? filter = null)
+        => OpenArchive(installDirectory, "sharedassets0.assets", filter);
+
+    internal static UnityAssetArchive? OpenArchive(string installDirectory, string name, HashSet<string>? filter)
     {
         string dataDir = Path.Combine(installDirectory, "OxygenNotIncluded_Data");
-        string assetsPath = Path.Combine(dataDir, "sharedassets0.assets");
+        string assetsPath = Path.Combine(dataDir, name);
         if (!File.Exists(assetsPath))
         {
             return null;

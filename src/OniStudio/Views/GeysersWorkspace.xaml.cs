@@ -46,12 +46,12 @@ public partial class GeysersWorkspace : UserControl
         TopBar.Children.Add(filterLbl);
         TopBar.Children.Add(_filterBox);
 
-        var maxAllBtn = new Button { Content = $"Uncover & Max All {_geysers.Count} Geysers", Style = (Style)FindResource("AccentButton"), Margin = new Thickness(0, 0, 16, 4) };
+        var maxAllBtn = new Button { Content = $"Reveal all · Max {_geysers.Count(g => !g.IsBuried)} spawned geysers", Style = (Style)FindResource("AccentButton"), Margin = new Thickness(0, 0, 16, 4) };
         maxAllBtn.Click += (_, _) =>
         {
             foreach (GeyserRecord g in _geysers)
                 GeyserService.ApplyEdit(save, g, _session.Catalog, g.TypeId, uncovered: true, rateRoll: 1f, iterPctRoll: 1f, yearPctRoll: 1f);
-            _session.NotifyMutated($"Uncovered and maxed out all {_geysers.Count} geysers!");
+            _session.NotifyMutated($"Requested reveal for {_geysers.Count} geysers. Only spawned geysers have editable rolls.");
         };
         TopBar.Children.Add(maxAllBtn);
 
@@ -83,6 +83,7 @@ public partial class GeysersWorkspace : UserControl
         TopBar.Children.Add(yField);
         TopBar.Children.Add(pickBtn);
         TopBar.Children.Add(spawnBtn);
+        AddLayoutControls(save);
 
         RenderList();
     }
@@ -109,6 +110,9 @@ public partial class GeysersWorkspace : UserControl
                 if (GeyserService.TryComputeOutput(g, _session.Catalog, _session.Elements, out GeyserOutputStats s))
                 {
                     statsLine.Text = $"{s.ElementName} @ {s.TemperatureC:0.#} °C  •  Erupting: {s.EruptionGramsPerSec:N0} g/s ({s.EruptionSeconds:0}s / {s.PeriodSeconds:0}s)  •  Lifetime Avg: {s.AverageGramsPerSec:N0} g/s ({s.AverageKgPerCycle:N1} kg/cycle)  •  Active {s.ActiveCycles:0.#} cyc / Dormant {s.DormantCycles:0.#} cyc  •  Overpressure {s.MaxPressureKg:0.#} kg";
+                    float buffer = s.DormantCycles * s.AverageKgPerCycle;
+                    statsLine.Text += $" · Dormancy reserve at average draw {buffer:N0} kg";
+                    if (g.IsBuried) statsLine.Text = "Midpoint estimate · Rolls assigned on spawn · " + statsLine.Text;
                     statsLine.Visibility = Visibility.Visible;
                 }
                 else
@@ -166,7 +170,7 @@ public partial class GeysersWorkspace : UserControl
             }
             else
             {
-                var revealBtn = new Button { Content = "Reveal & Activate", Margin = new Thickness(0, 0, 6, 4) };
+                var revealBtn = new Button { Content = "Reveal area", Margin = new Thickness(0, 0, 6, 4) };
                 revealBtn.Click += (_, _) =>
                 {
                     GeyserService.ApplyEdit(_session.Save, g, _session.Catalog, g.TypeId, true, 1f, 1f, 1f);

@@ -26,12 +26,16 @@ public partial class SpawnerWorkspace : UserControl
     private bool _hasUserEditedCoords;
     private int _selectedDestInstanceId = -1;
 
-    // Live configuration controls (sticky — NEVER auto-reset when switching items!)
+    private (double Amount, MassUnit Unit) _materialAmount = (1000, MassUnit.Kilograms);
+    private (double Amount, MassUnit Unit) _itemAmount = (1, MassUnit.Units);
+    private bool _itemMode;
+    private readonly List<Button> _amountPresets = new();
     private ComboBox? _tempModeBox;
     private NumericField? _tempField;
     private NumericField? _amountField;
     private ComboBox? _unitBox;
     private NumericField? _qtyField;
+    private int CurrentCount => _qtyField?.IntValue ?? 1;
     private TextBlock? _totalSummaryText;
     private Button? _yamlDefaultBtn;
     private Border? _stabilityBanner;
@@ -76,6 +80,7 @@ public partial class SpawnerWorkspace : UserControl
         Kilograms,
         Tonnes,
         Units,
+        Calories,
     }
 
     private sealed class CatalogItem
@@ -85,6 +90,11 @@ public partial class SpawnerWorkspace : UserControl
         public required string DisplayName { get; init; }
 
         public required string FilterGroup { get; init; }
+        public string[] Groups { get; init; } = [];
+        public string[] Facets { get; init; } = [];
+        public GameCatalog.Nutrition? Nutrition { get; init; }
+        public string? Details { get; init; }
+        public bool Matches(string group) => group == "All" || group == FilterGroup || Groups.Contains(group);
 
         public required string BadgeText { get; init; }
 
@@ -105,7 +115,7 @@ public partial class SpawnerWorkspace : UserControl
 
         public required bool IsElement { get; init; }
 
-        public float MassKg { get; set; }
+        public float UnitsPerRecord { get; set; }
 
         public float TempKelvin { get; set; }
 
@@ -121,7 +131,7 @@ public partial class SpawnerWorkspace : UserControl
     private sealed record QuickKit(
         string Name,
         string Description,
-        (string Id, float MassKg, int Qty)[] Items);
+        (string Id, float UnitsPerRecord, int Qty)[] Items);
 
     private static readonly QuickKit[] Kits =
     [
@@ -188,42 +198,23 @@ public partial class SpawnerWorkspace : UserControl
 
     private void BuildStaticPanels()
     {
-        FilterPills.Children.Clear();
-        string[] categories = ["All", "Solid", "Liquid", "Gas", "Food", "Equipment", "Medicine", "Critter", "Plant / Seed", "Artifact", "Other"];
-        foreach (string cat in categories)
-        {
-            string captured = cat;
-            var rb = new RadioButton
-            {
-                Content = cat,
-                GroupName = "SpawnerFilterCat",
-                IsChecked = cat == _activeCategory,
-                Margin = new Thickness(0, 0, 8, 4),
-                FontSize = 11,
-            };
-            rb.Checked += (_, _) =>
-            {
-                _activeCategory = captured;
-                ApplyFilter();
-            };
-            FilterPills.Children.Add(rb);
-        }
-
-        // 1. Amount, Units, Stacks & Temperature Card (NEVER resets user amounts when switching items!)
+        _amountPresets.Clear();
+        _massUnit = MassUnit.Kilograms;
         var configStack = new StackPanel();
 
         // Row 1: Amount + Unit + Stacks + Live Total
         var amountRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center };
-        _amountField = new NumericField(1000, 0.001, 10_000_000, true, "Per Stack:", null, 88) { Margin = new Thickness(0, 0, 6, 4) };
+        _amountField = new NumericField(1000, 0.001, 10_000_000, true, "Per object", null, 88) { Margin = new Thickness(0, 0, 6, 4) };
         _amountField.ValueChanged += _ => UpdateTotalSummary();
         _amountField.ValueCommitted += _ => UpdateTotalSummary();
         amountRow.Children.Add(_amountField);
 
-        _unitBox = new ComboBox { Width = 80, Margin = new Thickness(0, 0, 14, 4), ToolTip = "Unit for Per Stack amount (stays sticky across item changes)" };
+        _unitBox = new ComboBox { Width = 80, Margin = new Thickness(0, 0, 14, 4), ToolTip = "Per stack. Mass and item quantities are remembered separately." };
         _unitBox.Items.Add(new ComboBoxItem { Content = "g", Tag = MassUnit.Grams });
         _unitBox.Items.Add(new ComboBoxItem { Content = "kg", Tag = MassUnit.Kilograms });
         _unitBox.Items.Add(new ComboBoxItem { Content = "t (tons)", Tag = MassUnit.Tonnes });
         _unitBox.Items.Add(new ComboBoxItem { Content = "units", Tag = MassUnit.Units });
+        _unitBox.Items.Add(new ComboBoxItem { Content = "kcal", Tag = MassUnit.Calories });
         _unitBox.SelectedIndex = 1; // kg default
         _unitBox.SelectionChanged += (_, _) =>
         {
@@ -235,25 +226,29 @@ public partial class SpawnerWorkspace : UserControl
         };
         amountRow.Children.Add(_unitBox);
 
-        _qtyField = new NumericField(1, 1, 500, false, "Stacks:", boxWidth: 58) { Margin = new Thickness(0, 0, 14, 4) };
+        _qtyField = new NumericField(1, 1, 100_000, false, "Objects", boxWidth: 72) { Margin = new Thickness(0, 0, 14, 4) };
         _qtyField.ValueChanged += _ => UpdateTotalSummary();
         _qtyField.ValueCommitted += _ => UpdateTotalSummary();
         amountRow.Children.Add(_qtyField);
+        _qtyField.ToolTip = "Number of separate saved objects, each with its own ID and state.";
+        _amountField.ToolTip = "Amount written to each object's PrimaryElement.Units, after any mass conversion.";
 
-        _totalSummaryText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, 0, 0, 4) };
+        _totalSummaryText = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, 0, 0, 4) };
         _totalSummaryText.SetResourceReference(TextBlock.ForegroundProperty, "App.Accent");
-        amountRow.Children.Add(_totalSummaryText);
         configStack.Children.Add(amountRow);
+        configStack.Children.Add(_totalSummaryText);
 
         // Row 2: Fixed Quick Amount & Stack Presets (opt-in clicks, never forced!)
         var presetRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 10), VerticalAlignment = VerticalAlignment.Center };
-        var preLbl = new TextBlock { Text = "Quick Set:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 11 };
+        var preLbl = new TextBlock { Text = "Per object", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 11 };
         preLbl.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
         presetRow.Children.Add(preLbl);
 
         void AddAmountPreset(string label, double amount, MassUnit unit)
         {
             var btn = new Button { Content = label, Margin = new Thickness(0, 0, 5, 4), Padding = new Thickness(8, 2, 8, 2), FontSize = 11 };
+            btn.Tag = unit;
+            _amountPresets.Add(btn);
             btn.Click += (_, _) => SetAmountAndUnit(amount, unit);
             presetRow.Children.Add(btn);
         }
@@ -266,22 +261,12 @@ public partial class SpawnerWorkspace : UserControl
         AddAmountPreset("20 t", 20, MassUnit.Tonnes);
         AddAmountPreset("1 unit", 1, MassUnit.Units);
         AddAmountPreset("10 units", 10, MassUnit.Units);
-
-        var sep = new TextBlock { Text = "|", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 4) };
-        sep.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
-        presetRow.Children.Add(sep);
-
-        foreach (int stacks in new[] { 1, 5, 10, 25 })
-        {
-            int s = stacks;
-            var btn = new Button { Content = $"×{s}", Margin = new Thickness(0, 0, 5, 4), Padding = new Thickness(7, 2, 7, 2), FontSize = 11, ToolTip = $"Set Stacks = {s}" };
-            btn.Click += (_, _) => { if (_qtyField != null) _qtyField.Value = s; UpdateTotalSummary(); };
-            presetRow.Children.Add(btn);
-        }
+        AddAmountPreset("100 units", 100, MassUnit.Units);
+        AddAmountPreset("1,000 units", 1000, MassUnit.Units);
 
         _yamlDefaultBtn = new Button
         {
-            Content = "Use Item Default",
+            Content = "Default amount",
             Margin = new Thickness(6, 0, 0, 4),
             Padding = new Thickness(8, 2, 8, 2),
             FontSize = 11,
@@ -290,6 +275,29 @@ public partial class SpawnerWorkspace : UserControl
         _yamlDefaultBtn.Click += (_, _) => ApplySelectedItemDefaultAmount();
         presetRow.Children.Add(_yamlDefaultBtn);
         configStack.Children.Add(presetRow);
+        var counts = new WrapPanel();
+        counts.Children.Add(new TextBlock { Text = "Objects", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 6) });
+        foreach (int amount in new[] { 1, 5, 10, 25, 50, 100, 500, 1000 })
+        {
+            var button = new Button { Content = amount.ToString("N0"), Margin = new Thickness(0, 0, 5, 6) };
+            button.Click += (_, _) => { _qtyField.Value = amount; UpdateTotalSummary(); };
+            counts.Children.Add(button);
+        }
+        var roster = new Button { Content = "1 per dupe", Margin = new Thickness(0, 0, 5, 6),
+            ToolTip = "Set quantity to the size of the colony roster. Items go to the selected destination." };
+        roster.Click += (_, _) =>
+        {
+            int count = _session.Save is { } save ? DuplicantService.GetDuplicants(save).Count : 0;
+            if (count == 0)
+            {
+                _session.ReportStatus("Open a save with duplicants first.", true);
+                return;
+            }
+            _qtyField.Value = count;
+            UpdateTotalSummary();
+        };
+        counts.Children.Add(roster);
+        configStack.Children.Add(counts);
 
         // Row 3: Temperature Mode & Live °C Input
         var tempRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -355,8 +363,7 @@ public partial class SpawnerWorkspace : UserControl
         configStack.Children.Add(_stabilityBanner);
 
         ConfigHost.Children.Add(new SectionCard(
-            "Amount, Stacks & Temperature (Sticky)",
-            "Your Per Stack amount, unit, and stack count stay locked when switching between items. Auto Stable keeps every material in its proper state.",
+            "Amount and temperature", null,
             configStack));
 
         // 2. Destination Card (preserves chosen target across spawns!)
@@ -424,7 +431,7 @@ public partial class SpawnerWorkspace : UserControl
 
         DestinationHost.Children.Add(new SectionCard(
             "Destination",
-            "Stays pinned to your chosen Duplicant, storage building, or coordinates while you spawn multiple items.",
+            null,
             destStack));
 
         // 3. Basket & Quick Kits Card (inline editable!)
@@ -484,9 +491,38 @@ public partial class SpawnerWorkspace : UserControl
     {
         _hasUserEditedCoords = false;
         RebuildCatalog();
+        BuildFilters();
         RefreshDestinationsOnly();
         ApplyFilter();
         RenderLog();
+    }
+
+    private void SelectAmountMode(bool item)
+    {
+        if (_unitBox == null || _amountField == null || _selected == null) return;
+        var info = _session.Catalog.Prefab(_selected.Id);
+        bool Supports(MassUnit unit) => unit switch
+        {
+            MassUnit.Units => item,
+            MassUnit.Calories => item && info.Food?.Kcal > 0,
+            _ => !item || info.Units != null,
+        };
+        _amountField.ToolTip = "Amount per saved object.";
+        if (item != _itemMode)
+        {
+            if (item) _materialAmount = (_amountField.Value, _massUnit);
+            else _itemAmount = (_amountField.Value, _massUnit);
+            _itemMode = item;
+            var previous = item ? _itemAmount : _materialAmount;
+            if (Supports(previous.Unit)) SetAmountAndUnit(previous.Amount, previous.Unit);
+            else SetAmountAndUnit(1, MassUnit.Units);
+        }
+        else if (!Supports(_massUnit)) SetAmountAndUnit(1, MassUnit.Units);
+        foreach (ComboBoxItem option in _unitBox.Items)
+            option.Visibility = Supports((MassUnit)option.Tag) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var button in _amountPresets)
+            button.Visibility = (button.Tag is MassUnit.Units) == item ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTotalSummary();
     }
 
     private void SetAmountAndUnit(double amount, MassUnit unit)
@@ -498,41 +534,54 @@ public partial class SpawnerWorkspace : UserControl
             MassUnit.Grams => 0,
             MassUnit.Kilograms => 1,
             MassUnit.Tonnes => 2,
+            MassUnit.Calories => 4,
             _ => 3,
         };
         _amountField.Value = amount;
         UpdateTotalSummary();
     }
 
-    private float GetCurrentMassKgPerStack()
+    private float GetUnitsPerRecord()
     {
         double raw = _amountField?.Value ?? 1000.0;
+        if (_massUnit == MassUnit.Units) return (float)raw;
+        double kgPerUnit = 1;
+        if (_selected is { Element: null })
+        {
+            var info = _session.Catalog.Prefab(_selected.Id);
+            if (_massUnit == MassUnit.Calories) return (float)(raw / info.Food!.Kcal);
+            kgPerUnit = info.Units!.KgPerUnit;
+        }
         return _massUnit switch
         {
-            MassUnit.Grams => (float)Math.Max(0.0001, raw / 1000.0),
-            MassUnit.Kilograms => (float)Math.Max(0.001, raw),
-            MassUnit.Tonnes => (float)Math.Max(0.001, raw * 1000.0),
-            MassUnit.Units => (float)Math.Max(0.001, raw),
-            _ => (float)Math.Max(0.001, raw),
+            MassUnit.Grams => (float)(raw / 1000 / kgPerUnit),
+            MassUnit.Kilograms => (float)(raw / kgPerUnit),
+            MassUnit.Tonnes => (float)(raw * 1000 / kgPerUnit),
+            _ => throw new InvalidOperationException("Unsupported measurement."),
         };
     }
 
     private void UpdateTotalSummary()
     {
         if (_totalSummaryText == null || _amountField == null || _qtyField == null) return;
-        int stacks = Math.Max(1, _qtyField.IntValue);
-        double perStack = _amountField.Value;
-
-        if (_massUnit == MassUnit.Units)
+        if (_selected == null) { _totalSummaryText.Text = ""; return; }
+        int stacks = CurrentCount;
+        if (_selected is { Element: null })
         {
-            double totalUnits = perStack * stacks;
-            _totalSummaryText.Text = stacks == 1
-                ? $"Total: {totalUnits:0.##} units"
-                : $"Total: {totalUnits:0.##} units ({stacks} × {perStack:0.##})";
+            var info = _session.Catalog.Prefab(_selected.Id);
+            double units = (double)GetUnitsPerRecord() * stacks;
+            string label = $"{stacks:N0} × {GetUnitsPerRecord():G7} = {units:#,##0.######} units";
+            if (info.Units != null) label += $" · {units * info.Units.KgPerUnit:#,##0.###} kg";
+            _amountField.ToolTip = info.Units == null ? "Raw saved units. Mass per unit is unknown." : $"{info.Units.KgPerUnit:g} kg per saved unit.";
+            if (info.Food is { Kcal: > 0 } meal) label += $" · {units * meal.Kcal:N0} kcal";
+            if (info.Bank is { } bank) label += $" · {(double)stacks * bank.ChargeJ / 1000:N0} kJ";
+            if (info.Bank?.MassOnLoadKg is float reset && info.Units != null)
+                label += $"\nOn load · {stacks:N0} {(stacks == 1 ? "bank" : "banks")} at {reset:g} kg each · {(double)reset * stacks:#,##0.###} kg total";
+            _totalSummaryText.Text = label;
         }
         else
         {
-            double totalKg = GetCurrentMassKgPerStack() * stacks;
+            double totalKg = (double)GetUnitsPerRecord() * stacks;
             string formatted = totalKg >= 1000.0 ? $"{totalKg / 1000.0:0.##} t"
                 : totalKg >= 1.0 ? $"{totalKg:0.##} kg"
                 : $"{totalKg * 1000.0:0.#} g";
@@ -547,7 +596,8 @@ public partial class SpawnerWorkspace : UserControl
         if (_selected == null) return;
         if (_selected.Element is ElementMember em)
         {
-            float defKg = em.Kind == "Gas" ? Math.Max(10f, em.DefaultMass) : (em.DefaultMass > 0f ? em.DefaultMass : 1000f);
+            float defKg = em.DefaultMass;
+            if (defKg <= 0 || !float.IsFinite(defKg)) { _session.ReportStatus("No positive default mass in the installed definition.", true); return; }
             if (defKg >= 1000f && Math.Abs(defKg % 1000f) < 0.01f)
             {
                 SetAmountAndUnit(defKg / 1000.0, MassUnit.Tonnes);
@@ -588,6 +638,8 @@ public partial class SpawnerWorkspace : UserControl
                 Id = em.Name,
                 DisplayName = display,
                 FilterGroup = em.Kind,
+                Groups = _session.Items.Groups(em.Name).ToArray(),
+                Facets = [.. (string.IsNullOrEmpty(em.Category) ? Array.Empty<string>() : new[] { em.Category }), "Raw materials"],
                 BadgeText = em.Kind.ToUpperInvariant(),
                 BadgeBrush = BadgeFor(em.Kind),
                 Subtitle = sub,
@@ -601,7 +653,39 @@ public partial class SpawnerWorkspace : UserControl
             if (string.IsNullOrWhiteSpace(p.Id) || !seen.Add(p.Id)) continue;
             if (p.Id is SaveContext.OrganicModel or SaveContext.BionicModel) continue;
 
-            string filterGroup = MapPrefabFilterGroup(p.Category);
+            string filterGroup = p.Category;
+            var facets = new List<string>();
+            if (p.InGroup("Ingredients")) facets.Add(p.Food?.Kcal > 0 ? "Edible ingredients" : "Non-edible ingredients");
+            foreach (var recipe in p.Recipes ?? [])
+                if (recipe.Station != null) facets.Add(cat.LabelOf(recipe.Station));
+            facets.AddRange((p.ResourceTags ?? []).Select(t => "ONI · " + cat.ResourceCategories.GetValueOrDefault(t, t)));
+            string detail = string.Join(" · ", _session.Items.Groups(p.Id));
+            if (p.Material != null) detail += $" · Material {p.Material}";
+            if (p.Food is { } food)
+            {
+                if (food.Kcal > 0) facets.Add(food.Cooked ? "Cooked" : "Uncooked");
+                facets.Add(food.CanRot ? "Perishable" : "Shelf stable");
+                if (food.Kcal > 0) facets.Add($"Quality {food.Quality:+0;-0;0}");
+                if (p.InGroup("Ingredients")) facets.Add("Recipe input");
+                string shelf = food.CanRot ? $"{food.SpoilSeconds / 600:0.#} cycles to spoil at base rate" : "Shelf stable";
+                detail = $"{detail} · {food.Kcal:N0} kcal/unit · {shelf}";
+                if (food.RequiredDlc.Length > 0)
+                {
+                    detail += $" · {string.Join(", ", food.RequiredDlc)}";
+                    if (_session.Save != null && !GameCatalog.IsDlcAllowed(food.RequiredDlc, food.ForbiddenDlc, _session.ActiveDlcs))
+                        detail += " (inactive in this colony)";
+                }
+                facets.Add(_session.Save == null || GameCatalog.IsDlcAllowed(food.RequiredDlc, food.ForbiddenDlc, _session.ActiveDlcs)
+                    ? "Available" : "Inactive DLC");
+            }
+            if (p.Medical is { } med)
+            {
+                facets.Add(med.Station == null ? "Self administered" : "Doctor required");
+                detail += " · " + (med.Station == null ? "Self administered" : cat.DisplayOf(med.Station)) +
+                    " · " + string.Join(", ", med.Cures.Append(med.Effect).OfType<string>().Select(cat.LabelOf));
+            }
+            if (p.Category == "Critter") facets.Add(p.Id.EndsWith("Baby", StringComparison.Ordinal) ? "Young" : "Adult");
+            if (p.InGroup("Plant Seed")) facets.Add("Seeds");
             string label = cat.LabelOf(p.Id);
             string display = label.Equals(p.Id, StringComparison.OrdinalIgnoreCase) ? p.Id : label;
 
@@ -610,10 +694,14 @@ public partial class SpawnerWorkspace : UserControl
                 Id = p.Id,
                 DisplayName = display,
                 FilterGroup = filterGroup,
+                Groups = _session.Items.Groups(p.Id).ToArray(),
+                Facets = facets.ToArray(),
+                Details = detail,
+                Nutrition = p.Food,
                 BadgeText = ShortBadge(p.Category),
                 BadgeBrush = BadgeFor(filterGroup),
-                Subtitle = $"{p.Id}  •  {p.Category}",
-                SearchBlob = $"{display} {p.Id} {p.Category} {filterGroup}".ToLowerInvariant(),
+                Subtitle = p.Food is { } meal ? $"{p.Id} · {meal.Kcal:N0} kcal · {(meal.CanRot ? "Perishable" : "Shelf stable")}" : $"{p.Id} · {detail}",
+                SearchBlob = $"{display} {p.Id} {p.Category} {detail} {string.Join(" ", facets)}".ToLowerInvariant(),
                 Element = null,
             });
         }
@@ -632,6 +720,7 @@ public partial class SpawnerWorkspace : UserControl
                     Id = id,
                     DisplayName = display,
                     FilterGroup = "Other",
+                    Groups = _session.Items.Groups(id).ToArray(),
                     BadgeText = "SAVE",
                     BadgeBrush = BadgeFor("Other"),
                     Subtitle = $"{id}  •  Present in save",
@@ -647,22 +736,64 @@ public partial class SpawnerWorkspace : UserControl
         }
     }
 
-    private static string MapPrefabFilterGroup(string category) => category switch
+    private void BuildFilters()
     {
-        "Food" => "Food",
-        "Equipment / Suit" => "Equipment",
-        "Medicine" => "Medicine",
-        "Critter" or "Critter Egg" => "Critter",
-        "Plant" or "Plant Seed" => "Plant / Seed",
-        "Artifact" => "Artifact",
-        _ => "Other",
-    };
+        FilterPills.Children.Clear();
+        string[] priority = ["All", "Food", "Ingredients", "Medical Supplies"];
+        var categories = priority.Concat(_session.Items.Categories).Append("Other").Distinct()
+            .Where(c => c == "All" || _allItems.Any(i => i.Matches(c))).ToList();
+        if (!categories.Contains(_activeCategory)) _activeCategory = "All";
+        AllCategories.ItemsSource = categories;
+        AllCategories.SelectedItem = _activeCategory;
+        foreach (string category in categories.Where(priority.Contains))
+        {
+            string caption = category;
+            var button = new RadioButton
+            {
+                Content = $"{caption} ({_allItems.Count(i => i.Matches(category))})",
+                Tag = category, GroupName = "SpawnerFilterCat", IsChecked = category == _activeCategory,
+                Margin = new Thickness(0, 0, 10, 6), FontSize = 12
+            };
+            button.Checked += (_, _) => AllCategories.SelectedItem = category;
+            FilterPills.Children.Add(button);
+        }
+        SetFacets();
+    }
+
+    private void CategoryChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (AllCategories.SelectedItem is not string category || _activeCategory == category) return;
+        _activeCategory = category;
+        foreach (var button in FilterPills.Children.OfType<RadioButton>())
+            button.IsChecked = Equals(button.Tag, category);
+        SetFacets();
+    }
+
+    private void SetFacets()
+    {
+        string[] options = _allItems.Where(i => i.Matches(_activeCategory)).SelectMany(i => i.Facets)
+            .Distinct().Order().Prepend("All subgroups").ToArray();
+        Facet.ItemsSource = options;
+        Facet.SelectedIndex = 0;
+        Facet.IsEnabled = options.Length > 1;
+        ApplyFilter();
+    }
+
+    private void FacetChanged(object sender, SelectionChangedEventArgs e) => ApplyFilter();
+
+    private void ResetFilters(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        _activeCategory = "All";
+        BuildFilters();
+    }
 
     private static string ShortBadge(string category) => category switch
     {
         "Food" => "FOOD",
         "Equipment / Suit" => "SUIT",
-        "Medicine" => "MED",
+        "Medical Supplies" => "MED",
+        "Ingredients" => "PREP",
         "Critter" => "CRITTER",
         "Critter Egg" => "EGG",
         "Plant" => "PLANT",
@@ -677,13 +808,24 @@ public partial class SpawnerWorkspace : UserControl
         "Liquid" => new SolidColorBrush(Color.FromRgb(42, 118, 186)),
         "Gas" => new SolidColorBrush(Color.FromRgb(38, 146, 134)),
         "Food" => new SolidColorBrush(Color.FromRgb(64, 138, 72)),
-        "Equipment" => new SolidColorBrush(Color.FromRgb(176, 128, 38)),
-        "Medicine" => new SolidColorBrush(Color.FromRgb(176, 68, 92)),
+        "Equipment / Suit" => new SolidColorBrush(Color.FromRgb(176, 128, 38)),
+        "Medical Supplies" => new SolidColorBrush(Color.FromRgb(176, 68, 92)),
         "Critter" => new SolidColorBrush(Color.FromRgb(142, 92, 174)),
-        "Plant / Seed" => new SolidColorBrush(Color.FromRgb(74, 148, 96)),
+        "Plant" or "Plant Seed" or "Ingredients" => new SolidColorBrush(Color.FromRgb(74, 148, 96)),
         "Artifact" => new SolidColorBrush(Color.FromRgb(186, 98, 52)),
         _ => new SolidColorBrush(Color.FromRgb(90, 98, 112)),
     };
+
+    public void Browse(string category, string? itemId = null)
+    {
+        ResetFilters(this, new RoutedEventArgs());
+        AllCategories.SelectedItem = category;
+        if (itemId != null && _allItems.FirstOrDefault(i => i.Id == itemId) is { } item)
+        {
+            CatalogList.SelectedItem = item;
+            CatalogList.ScrollIntoView(item);
+        }
+    }
 
     private void SearchChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
@@ -694,7 +836,7 @@ public partial class SpawnerWorkspace : UserControl
 
         var filtered = _allItems.Where(item =>
         {
-            if (_activeCategory != "All" && !item.FilterGroup.Equals(_activeCategory, StringComparison.OrdinalIgnoreCase))
+            if (!item.Matches(_activeCategory) || (Facet?.SelectedIndex > 0 && !item.Facets.Contains((string)Facet.SelectedItem)))
             {
                 return false;
             }
@@ -705,19 +847,19 @@ public partial class SpawnerWorkspace : UserControl
             }
 
             return true;
-        }).ToList();
+        }).OrderBy(i => i.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Id).ToList();
 
         CatalogList.ItemsSource = filtered;
+        HeaderSpawnBtn.IsEnabled = HeaderAddBasketBtn.IsEnabled = filtered.Count > 0;
         CatalogCountBadge.Text = $"{filtered.Count:N0}";
 
         if (_selected != null && filtered.Contains(_selected))
         {
             CatalogList.SelectedItem = _selected;
         }
-        else if (filtered.Count > 0 && _selected == null)
-        {
-            CatalogList.SelectedIndex = 0;
-        }
+        else if (filtered.Count > 0) CatalogList.SelectedIndex = 0;
+        else { _selected = null; RenderSelected(); }
+        if (_selected != null) CatalogList.ScrollIntoView(_selected);
     }
 
     private void CatalogSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -746,23 +888,24 @@ public partial class SpawnerWorkspace : UserControl
         if (sender is Button btn && btn.Tag is CatalogItem item)
         {
             e.Handled = true;
+            CatalogList.SelectedItem = item;
             float tempK = item.Element is ElementMember em
                 ? ElementThermalPhysics.ResolveTemperatureK(em, _tempMode, (float)((_tempField?.Value ?? 21.0) + ElementThermalPhysics.KelvinOffset))
                 : (_tempMode == TemperatureMode.Custom ? (float)((_tempField?.Value ?? 21.0) + ElementThermalPhysics.KelvinOffset) : ElementThermalPhysics.RoomTempK);
-            float massKg = GetCurrentMassKgPerStack();
-            int qty = Math.Max(1, _qtyField?.IntValue ?? 1);
+            float units = GetUnitsPerRecord();
+            int qty = CurrentCount;
 
             _basket.Add(new BasketEntry
             {
                 Id = item.Id,
                 DisplayName = item.DisplayName,
                 IsElement = item.Element != null,
-                MassKg = massKg,
+                UnitsPerRecord = units,
                 TempKelvin = tempK,
                 Quantity = qty,
             });
             RenderBasket();
-            _session.ReportStatus($"Queued {qty}× {item.DisplayName} ({FormatMassOrUnits(massKg, item.Element != null)} @ {tempK - ElementThermalPhysics.KelvinOffset:0.#} °C) into Spawn Basket.");
+            _session.ReportStatus($"Queued {qty}× {item.DisplayName} ({FormatMassOrUnits(units, item.Element != null)} @ {tempK - ElementThermalPhysics.KelvinOffset:0.#} °C) into Spawn Basket.");
         }
     }
 
@@ -773,13 +916,14 @@ public partial class SpawnerWorkspace : UserControl
         if (_selected == null)
         {
             SelectedTitle.Text = "Select an Item or Material";
-            SelectedSubtitle.Text = "Your mass, units, stacks, and destination stay locked as you browse items.";
+            SelectedSubtitle.Text = "Mass and item quantities are remembered separately.";
             SelectedBadge.Visibility = Visibility.Collapsed;
             if (_stabilityBanner != null) _stabilityBanner.Visibility = Visibility.Collapsed;
             return;
         }
 
         CatalogItem item = _selected;
+        SelectAmountMode(item.Element == null);
         SelectedTitle.Text = item.DisplayName;
         SelectedBadge.Visibility = Visibility.Visible;
         SelectedBadge.Background = item.BadgeBrush;
@@ -793,10 +937,70 @@ public partial class SpawnerWorkspace : UserControl
         }
         else
         {
-            SelectedSubtitle.Text = $"Prefab: {item.Id}  •  {item.FilterGroup}";
+            SelectedSubtitle.Text = $"{item.Id}  •  {item.Details ?? item.FilterGroup}";
+            if (item.Nutrition is { Kcal: > 0 } meal)
+            {
+                var row = new WrapPanel();
+                foreach (int kcal in new[] { 1000, 5000, 10000, 50000 })
+                {
+                    var portion = new Button { Content = $"{kcal:N0} kcal", Margin = new Thickness(0, 0, 6, 0) };
+                    portion.Click += (_, _) => SetAmountAndUnit(kcal, MassUnit.Calories);
+                    row.Children.Add(portion);
+                }
+                ThermalHost.Children.Add(new SectionCard("Calories per stack", $"Quality {meal.Quality:+0;-0;0} · {meal.Kcal:N0} kcal per unit", row));
+            }
         }
 
-        // IMPORTANT: NEVER reset _amountField, _unitBox, or _qtyField here!
+        var info = _session.Catalog.Prefab(item.Id);
+        if (info.Units is { } spec && (info.Equipment != null || info.Bank != null))
+        {
+            string line = $"{spec.KgPerUnit:g} kg/unit";
+            if (info.Bank is { } bank)
+            {
+                line += $" · {bank.ChargeJ / 1000:g} kJ per object";
+                if (bank.LifetimeSeconds is float seconds) line += $" · {seconds:N0} s lifetime · {bank.SelfChargeW:g} W self-charge";
+            }
+            SelectedSubtitle.Text = $"{item.Id} · {line}";
+        }
+        foreach (var recipe in info.Recipes ?? [])
+        {
+            var rows = new StackPanel();
+            foreach (var slot in recipe.Inputs)
+            {
+                var choices = new WrapPanel();
+                if (slot.Choices.Length == 0) choices.Children.Add(new TextBlock { Text = "Unresolved recipe input" });
+                foreach (string id in slot.Choices)
+                {
+                    if (choices.Children.Count > 0) choices.Children.Add(new TextBlock { Text = "or ", VerticalAlignment = VerticalAlignment.Center });
+                    string unit = _session.Elements.TryGet(id, out _) ? "kg" : "units";
+                    choices.Children.Add(Link(id, slot.Amount.HasValue ? $"{slot.Amount:0.###} {unit} " : ""));
+                }
+                rows.Children.Add(choices);
+            }
+            ThermalHost.Children.Add(new SectionCard(recipe.Station == null ? "Recipe inputs" : _session.Catalog.LabelOf(recipe.Station),
+                recipe.Yield.HasValue ? $"Inputs per batch · {recipe.Yield:0.###} output" : "Inputs per batch", rows));
+        }
+        if (info.UsedIn is { Length: > 0 } products)
+        {
+            var links = new WrapPanel();
+            foreach (string id in products) links.Children.Add(Link(id, ""));
+            ThermalHost.Children.Add(new SectionCard("Used to make", null, links));
+        }
+
+        Button Link(string id, string prefix)
+        {
+            var target = _allItems.FirstOrDefault(i => i.Id == id);
+            var button = new Button { Content = prefix + _session.Catalog.LabelOf(id), IsEnabled = target != null,
+                ToolTip = id, Margin = new Thickness(0, 0, 6, 5) };
+            button.Click += (_, _) =>
+            {
+                ResetFilters(button, new RoutedEventArgs());
+                CatalogList.SelectedItem = target;
+                CatalogList.ScrollIntoView(target);
+            };
+            return button;
+        }
+
         // Only recalculate temperature when user is in an automatic temp mode.
         if (_tempMode == TemperatureMode.Custom)
         {
@@ -1065,9 +1269,9 @@ public partial class SpawnerWorkspace : UserControl
             Id = _selected.Id,
             DisplayName = _selected.DisplayName,
             IsElement = _selected.Element != null,
-            MassKg = GetCurrentMassKgPerStack(),
+            UnitsPerRecord = GetUnitsPerRecord(),
             TempKelvin = (float)(_tempField.Value + ElementThermalPhysics.KelvinOffset),
-            Quantity = Math.Max(1, _qtyField.IntValue),
+            Quantity = CurrentCount,
         };
 
         if (ExecuteSpawnBatch([entry], out string summary))
@@ -1085,25 +1289,25 @@ public partial class SpawnerWorkspace : UserControl
             return;
         }
 
-        float massKg = GetCurrentMassKgPerStack();
-        int qty = Math.Max(1, _qtyField.IntValue);
+        float units = GetUnitsPerRecord();
+        int qty = CurrentCount;
         _basket.Add(new BasketEntry
         {
             Id = _selected.Id,
             DisplayName = _selected.DisplayName,
             IsElement = _selected.Element != null,
-            MassKg = massKg,
+            UnitsPerRecord = units,
             TempKelvin = (float)(_tempField.Value + ElementThermalPhysics.KelvinOffset),
             Quantity = qty,
         });
         RenderBasket();
-        _session.ReportStatus($"Added {qty}× {_selected.DisplayName} ({FormatMassOrUnits(massKg, _selected.Element != null)} @ {_tempField.Value:0.#} °C) to Spawn Basket.");
+        _session.ReportStatus($"Added {qty}× {_selected.DisplayName} ({FormatMassOrUnits(units, _selected.Element != null)} @ {_tempField.Value:0.#} °C) to Spawn Basket.");
     }
 
     private void LoadKitIntoBasket(QuickKit kit)
     {
         int added = 0;
-        foreach ((string id, float massKg, int qty) in kit.Items)
+        foreach ((string id, float units, int qty) in kit.Items)
         {
             bool isElem = _session.Elements.TryGet(id, out ElementMember em);
             float tempK = isElem
@@ -1115,7 +1319,7 @@ public partial class SpawnerWorkspace : UserControl
                 Id = id,
                 DisplayName = display,
                 IsElement = isElem,
-                MassKg = massKg,
+                UnitsPerRecord = units,
                 TempKelvin = tempK,
                 Quantity = qty,
             });
@@ -1151,25 +1355,24 @@ public partial class SpawnerWorkspace : UserControl
         ColonySave? save = _session.Save;
         if (save == null) return false;
 
+        var inactive = entries.Where(entry =>
+        {
+            var food = _session.Catalog.Prefab(entry.Id).Food;
+            return !GameCatalog.IsDlcAllowed(food?.RequiredDlc, food?.ForbiddenDlc, _session.ActiveDlcs);
+        }).Select(e => e.DisplayName).Distinct().ToList();
+        if (inactive.Count > 0 && MessageBox.Show($"Inactive DLC for {string.Join(", ", inactive)}. ONI may discard these items or fail to load. Spawn anyway?",
+            "DLC mismatch", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
         int totalSpawned = 0;
         int logX = 0, logY = 0;
         string destLabel;
+        Func<string, float, float, int, bool> place;
 
         switch (_targetKind)
         {
             case SpawnTargetKind.PrintingPod:
                 (logX, logY) = GetPrintingPodCoords(save);
                 destLabel = $"Printing Pod ({logX}, {logY})";
-                foreach (BasketEntry e in entries)
-                {
-                    for (int i = 0; i < e.Quantity; i++)
-                    {
-                        if (InventoryService.SpawnToWorld(save, _session.Elements, e.Id, e.MassKg, e.TempKelvin, logX + 0.5f, logY))
-                        {
-                            totalSpawned++;
-                        }
-                    }
-                }
+                place = (id, amount, temp, count) => InventoryService.SpawnToWorld(save, _session.Elements, id, amount, temp, logX + 0.5f, logY, count);
 
                 break;
 
@@ -1183,16 +1386,7 @@ public partial class SpawnerWorkspace : UserControl
                 logX = (int)Math.Floor(feetDupe.X);
                 logY = (int)Math.Floor(feetDupe.Y);
                 destLabel = $"{DuplicantService.GetName(feetDupe)}'s feet ({logX}, {logY})";
-                foreach (BasketEntry e in entries)
-                {
-                    for (int i = 0; i < e.Quantity; i++)
-                    {
-                        if (InventoryService.SpawnToWorld(save, _session.Elements, e.Id, e.MassKg, e.TempKelvin, feetDupe.X, feetDupe.Y))
-                        {
-                            totalSpawned++;
-                        }
-                    }
-                }
+                place = (id, amount, temp, count) => InventoryService.SpawnToWorld(save, _session.Elements, id, amount, temp, feetDupe.X, feetDupe.Y, count);
 
                 break;
 
@@ -1206,16 +1400,7 @@ public partial class SpawnerWorkspace : UserControl
                 logX = (int)Math.Floor(pocketDupe.X);
                 logY = (int)Math.Floor(pocketDupe.Y);
                 destLabel = $"{DuplicantService.GetName(pocketDupe)}'s pockets";
-                foreach (BasketEntry e in entries)
-                {
-                    for (int i = 0; i < e.Quantity; i++)
-                    {
-                        if (InventoryService.SpawnToPockets(save, _session.Elements, pocketDupe, e.Id, e.MassKg, e.TempKelvin))
-                        {
-                            totalSpawned++;
-                        }
-                    }
-                }
+                place = (id, amount, temp, count) => InventoryService.SpawnToPockets(save, _session.Elements, pocketDupe, id, amount, temp, count);
 
                 break;
 
@@ -1229,16 +1414,7 @@ public partial class SpawnerWorkspace : UserControl
                 logX = (int)Math.Floor(cont.X);
                 logY = (int)Math.Floor(cont.Y);
                 destLabel = $"{cont.DisplayName} ({logX}, {logY})";
-                foreach (BasketEntry e in entries)
-                {
-                    for (int i = 0; i < e.Quantity; i++)
-                    {
-                        if (InventoryService.SpawnToStorage(save, _session.Elements, cont.Object, e.Id, e.MassKg, e.TempKelvin))
-                        {
-                            totalSpawned++;
-                        }
-                    }
-                }
+                place = (id, amount, temp, count) => InventoryService.SpawnToStorage(save, _session.Elements, cont.Object, id, amount, temp, count);
 
                 break;
 
@@ -1246,23 +1422,34 @@ public partial class SpawnerWorkspace : UserControl
                 logX = _destXField?.IntValue ?? 128;
                 logY = _destYField?.IntValue ?? 150;
                 destLabel = $"({logX}, {logY})";
-                foreach (BasketEntry e in entries)
-                {
-                    for (int i = 0; i < e.Quantity; i++)
-                    {
-                        if (InventoryService.SpawnToWorld(save, _session.Elements, e.Id, e.MassKg, e.TempKelvin, logX + 0.5f, logY))
-                        {
-                            totalSpawned++;
-                        }
-                    }
-                }
+                place = (id, amount, temp, count) => InventoryService.SpawnToWorld(save, _session.Elements, id, amount, temp, logX + 0.5f, logY, count);
 
                 break;
         }
 
+        try
+        {
+            foreach (var entry in entries)
+            {
+                if (place(entry.Id, entry.UnitsPerRecord, entry.TempKelvin, entry.Quantity)) totalSpawned += entry.Quantity;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (totalSpawned > 0) _session.NotifyMutated();
+            _session.ReportStatus($"Placed {totalSpawned} objects. {ex.GetBaseException().Message}", true);
+            return false;
+        }
+        if (totalSpawned != entries.Sum(x => x.Quantity))
+        {
+            summary = $"Placed {totalSpawned} of {entries.Sum(x => x.Quantity)} objects. Check the destination storage and prefab types.";
+            if (totalSpawned > 0) _session.NotifyMutated();
+            _session.ReportStatus(summary, isError: true);
+            return false;
+        }
         string detail = entries.Count == 1
-            ? $"{entries[0].Quantity}× {entries[0].DisplayName} ({FormatMassOrUnits(entries[0].MassKg, entries[0].IsElement)} @ {entries[0].TempKelvin - ElementThermalPhysics.KelvinOffset:0.#} °C)"
-            : $"{totalSpawned} stacks ({entries.Count} types)";
+            ? $"{entries[0].Quantity}× {entries[0].DisplayName} ({FormatMassOrUnits(entries[0].UnitsPerRecord, entries[0].IsElement)} @ {entries[0].TempKelvin - ElementThermalPhysics.KelvinOffset:0.#} °C)"
+            : $"{totalSpawned} objects ({entries.Count} types)";
         summary = $"Spawned {detail} → {destLabel}.";
         _log.Insert(0, new SpawnLogEntry(DateTime.Now.ToString("HH:mm:ss"), summary, logX, logY));
         if (_log.Count > 30) _log.RemoveRange(30, _log.Count - 30);
@@ -1302,11 +1489,11 @@ public partial class SpawnerWorkspace : UserControl
             var dock = new DockPanel();
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-            var mField = new NumericField(b.MassKg, 0.001, 10_000_000, true, null, b.IsElement ? "kg" : "u", 70) { Margin = new Thickness(0, 0, 10, 0) };
-            mField.ValueChanged += v => b.MassKg = (float)v;
-            mField.ValueCommitted += v => b.MassKg = (float)v;
+            var mField = new NumericField(b.UnitsPerRecord, 0.001, 10_000_000, true, null, b.IsElement ? "kg" : "u", 70) { Margin = new Thickness(0, 0, 10, 0) };
+            mField.ValueChanged += v => b.UnitsPerRecord = (float)v;
+            mField.ValueCommitted += v => b.UnitsPerRecord = (float)v;
 
-            var qField = new NumericField(b.Quantity, 1, 500, false, "×", null, 42) { Margin = new Thickness(0, 0, 10, 0) };
+            var qField = new NumericField(b.Quantity, 1, 100_000, false, "Objects", null, 60) { Margin = new Thickness(0, 0, 10, 0) };
             qField.ValueChanged += v => { b.Quantity = Math.Max(1, (int)Math.Round(v)); _spawnBasketBtn.Content = $"Spawn Entire Basket ({_basket.Sum(x => x.Quantity)})"; };
             qField.ValueCommitted += v => { b.Quantity = Math.Max(1, (int)Math.Round(v)); _spawnBasketBtn.Content = $"Spawn Entire Basket ({_basket.Sum(x => x.Quantity)})"; };
 
@@ -1358,11 +1545,11 @@ public partial class SpawnerWorkspace : UserControl
         }
     }
 
-    private static string FormatMassOrUnits(float massKg, bool isElement)
+    private static string FormatMassOrUnits(float units, bool isElement)
     {
-        if (!isElement) return $"{massKg:0.##} units";
-        if (massKg >= 1000f) return $"{massKg / 1000f:0.##} t";
-        if (massKg >= 1f) return $"{massKg:0.##} kg";
-        return $"{massKg * 1000f:0.#} g";
+        if (!isElement) return $"{units:0.##} units";
+        if (units >= 1000f) return $"{units / 1000f:0.##} t";
+        if (units >= 1f) return $"{units:0.##} kg";
+        return $"{units * 1000f:0.#} g";
     }
 }

@@ -3,6 +3,7 @@
     <Project Path="src/OniSave.Probe/OniSave.Probe.csproj" />
     <Project Path="src/OniSave/OniSave.csproj" />
     <Project Path="src/OniStudio/OniStudio.csproj" />
+    <Project Path="src/OniStudio.Mcp/OniStudio.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OniSave.Tests/OniSave.Tests.csproj" />

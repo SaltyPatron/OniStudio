@@ -36,8 +36,7 @@ public static class InventoryService
                 // Skip non-building entities; only surface real storage containers (RationBox, StorageLocker, Refrigerator, etc.)
                 if (SaveContext.FindComponent(obj, "BuildingComplete") == null) continue;
                 List<StoredItem> items = GetPocketItems(save, obj);
-                bool hasStorage = obj.Components.Any(c => c.TypeName == "Storage");
-                if (!hasStorage) continue;
+                if (BoundItems(save, obj) == null) continue;
 
                 string customName = StripRichText((SaveContext.FindComponent(obj, "UserNameable")?.Find("savedName") as KText)?.Value);
                 string label = !string.IsNullOrWhiteSpace(customName) ? customName : catalog.LabelOf(group.Name);
@@ -79,6 +78,11 @@ public static class InventoryService
 
     public static List<StoredItem> GetPocketItems(ColonySave save, GameObjectRecord owner)
     {
+        return BoundItems(save, owner) ?? [];
+    }
+
+    internal static List<StoredItem>? BoundItems(ColonySave save, GameObjectRecord owner)
+    {
         foreach (ComponentRecord comp in owner.Components)
         {
             if (comp.TypeName == "Storage" && comp.Body is KObj storageObj && save.TryBindStorage(storageObj, out List<StoredItem> items))
@@ -87,10 +91,10 @@ public static class InventoryService
             }
         }
 
-        return [];
+        return null;
     }
 
-    public static (int ElementHash, float Mass, float Temperature) ReadPrimaryElement(GameObjectRecord record)
+    public static (int ElementHash, float Units, float Temperature) ReadPrimaryElement(GameObjectRecord record)
     {
         KObj? pe = SaveContext.FindComponent(record, "PrimaryElement");
         if (pe == null) return (0, 1f, 293.15f);
@@ -107,7 +111,11 @@ public static class InventoryService
         if (pe == null) return;
 
         if (elementHash is int eh && eh != 0 && pe.Find("ElementID") is KEnum ke) ke.Value = eh;
-        if (mass is float m && pe.Find("Units") is KReal u) u.Value = Math.Max(0.001f, m);
+        if (mass is float m && pe.Find("Units") is KReal u)
+        {
+            if (!float.IsFinite(m) || m <= 0) throw new ArgumentOutOfRangeException(nameof(mass), "Enter a positive finite quantity.");
+            u.Value = m;
+        }
         if (temperature is float t && pe.Find("_Temperature") is KReal tr) tr.Value = Math.Clamp(t, 1f, 9999f);
 
         if (clearDisease)
@@ -179,10 +187,42 @@ public static class InventoryService
         float x,
         float y)
     {
+        if (!float.IsFinite(mass) || mass <= 0 || !float.IsFinite(temperatureKelvin)) return null;
+        var info = GameCatalog.Load().Prefab(tagOrElement);
         PrefabGroup? exactGroup = save.Body.Groups.FirstOrDefault(g => g.Name.Equals(tagOrElement, StringComparison.OrdinalIgnoreCase) && g.Objects.Count > 0);
         GameObjectRecord? clone = null;
         int? elementOverride = null;
 
+        if (info.Bank is { } bank)
+        {
+            if (info.Material == null || !elements.TryGet(info.Material, out var material)) return null;
+            InstalledTemplates.Ensure(save.Templates, bank.Component);
+            var state = InstalledTemplates.Create(save.Templates, bank.Component);
+            void Set(string name, float amount)
+            {
+                if (state.Find(name) is not KReal value) throw new SaveFormatException($"Missing {bank.Component}.{name}.");
+                value.Value = amount;
+            }
+            Set("charge", bank.ChargeJ);
+            Set("currentHealth", bank.Health);
+            Set("timeSincePowerDrawn", bank.LastDrawSeconds);
+            if (bank.LifetimeSeconds is float lifetime) Set("lifetimeRemaining", lifetime);
+            var fresh = CreateSyntheticElementRecord(save, material.Hash, mass, temperatureKelvin, x, y);
+            fresh.Components.Add(new ComponentRecord { TypeName = state.TypeName, Body = state });
+            return fresh;
+        }
+
+        // Equipment is counted in pieces. Copying a donor can duplicate its wearer, tank
+        // contents, durability clock and assignment. Start with a new, unassigned record.
+        if (info.Equipment is { } gear)
+        {
+            if (!elements.TryGet(gear.Element, out var material)) return null;
+            var equipment = DuplicantEquipment.NewComponent(save);
+            var fresh = CreateSyntheticElementRecord(save, material.Hash, mass, temperatureKelvin, x, y);
+            fresh.Components.Add(new ComponentRecord { TypeName = equipment.TypeName, Body = equipment });
+            return fresh;
+        }
+        if (info.InGroup("Equipment / Suit")) return null;
         if (exactGroup != null)
         {
             clone = save.CopyObject(exactGroup.Objects[0], newId: true);
@@ -218,10 +258,9 @@ public static class InventoryService
                 elementOverride = elementMember.Hash;
             }
         }
-        else if (!string.IsNullOrWhiteSpace(tagOrElement))
+        else if (info.Id != null && elements.TryGet(info.Material ?? "Creature", out var material))
         {
-            int fallbackHash = ElementNames.Sdbm("Creature");
-            clone = CreateSyntheticElementRecord(save, fallbackHash, Math.Max(1f, mass), temperatureKelvin, x, y);
+            clone = CreateSyntheticElementRecord(save, material.Hash, mass, temperatureKelvin, x, y);
         }
 
         if (clone == null) return null;
@@ -232,34 +271,50 @@ public static class InventoryService
         return clone;
     }
 
-    public static bool SpawnToPockets(ColonySave save, ElementCatalog elements, GameObjectRecord owner, string tagOrElement, float mass, float temperatureKelvin) =>
-        SpawnToStorage(save, elements, owner, tagOrElement, mass, temperatureKelvin);
-
-    public static bool SpawnToStorage(ColonySave save, ElementCatalog elements, GameObjectRecord container, string tagOrElement, float mass, float temperatureKelvin)
+    // Units belongs to PrimaryElement. Count repeats the record with distinct IDs.
+    private static List<GameObjectRecord>? CreateRecords(ColonySave save, ElementCatalog elements,
+        string id, float units, float kelvin, float x, float y, int count)
     {
-        List<StoredItem> items = GetPocketItems(save, container);
-        string resolvedTag = ResolveSpawnTag(save, elements, tagOrElement);
-        GameObjectRecord? obj = CreateItemInstance(save, elements, resolvedTag, mass, temperatureKelvin, container.X, container.Y);
-        if (obj == null) return false;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        var first = CreateItemInstance(save, elements, id, units, kelvin, x, y);
+        if (first == null) return null;
+        var objects = new List<GameObjectRecord>(count) { first };
+        for (int i = 1; i < count; i++) objects.Add(save.CopyObject(first, newId: true));
+        return objects;
+    }
 
-        items.Add(new StoredItem { Tag = resolvedTag, Object = obj });
+    public static bool SpawnToPockets(ColonySave save, ElementCatalog elements, GameObjectRecord owner, string tagOrElement, float mass, float temperatureKelvin, int count = 1) =>
+        SpawnToStorage(save, elements, owner, tagOrElement, mass, temperatureKelvin, count);
+
+    public static bool SpawnToStorage(ColonySave save, ElementCatalog elements, GameObjectRecord container, string tagOrElement, float mass, float temperatureKelvin, int count = 1)
+    {
+        var items = BoundItems(save, container);
+        if (items == null) return false;
+        string resolvedTag = ResolveSpawnTag(save, elements, tagOrElement);
+        var objects = CreateRecords(save, elements, resolvedTag, mass, temperatureKelvin, container.X, container.Y, count);
+        if (objects == null) return false;
+        foreach (var obj in objects) items.Add(new StoredItem { Tag = resolvedTag, Object = obj });
         return true;
     }
 
-    public static bool SpawnToWorld(ColonySave save, ElementCatalog elements, string tagOrElement, float mass, float temperatureKelvin, float x, float y)
+    public static bool SpawnToWorld(ColonySave save, ElementCatalog elements, string tagOrElement, float mass, float temperatureKelvin, float x, float y, int count = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         string resolvedTag = ResolveSpawnTag(save, elements, tagOrElement);
         if (resolvedTag is SaveContext.OrganicModel or SaveContext.BionicModel)
         {
-            GameObjectRecord? dupe = DuplicantService.SpawnNewDuplicant(save, GameCatalog.Load(), preferredModel: resolvedTag);
-            if (dupe == null) return false;
-            dupe.X = x;
-            dupe.Y = y;
+            for (int i = 0; i < count; i++)
+            {
+                GameObjectRecord? dupe = DuplicantService.SpawnNewDuplicant(save, GameCatalog.Load(), preferredModel: resolvedTag);
+                if (dupe == null) return false;
+                dupe.X = x;
+                dupe.Y = y;
+            }
             return true;
         }
 
-        GameObjectRecord? obj = CreateItemInstance(save, elements, resolvedTag, mass, temperatureKelvin, x, y);
-        if (obj == null) return false;
+        var objects = CreateRecords(save, elements, resolvedTag, mass, temperatureKelvin, x, y, count);
+        if (objects == null) return false;
 
         PrefabGroup? group = save.Body.Groups.FirstOrDefault(g => g.Name == resolvedTag);
         if (group == null)
@@ -268,7 +323,7 @@ public static class InventoryService
             save.Body.Groups.Add(group);
         }
 
-        group.Objects.Add(obj);
+        group.Objects.AddRange(objects);
         return true;
     }
 
@@ -290,11 +345,12 @@ public static class InventoryService
             return -1;
         }
 
+        var elements = ElementCatalog.Load();
         foreach (PrefabGroup group in save.Body.Groups)
         {
-            if (group.Objects.Count <= 1 || !IsSimpleOreDonor(group.Objects[0])) continue;
+            if (group.Objects.Count <= 1 || !elements.TryGet(group.Name, out var material) || material.Kind != "Solid") continue;
 
-            var buckets = group.Objects
+            var buckets = group.Objects.Where(o => IsSimpleOreDonor(o) && ReadPrimaryElement(o).ElementHash == material.Hash)
                 .GroupBy(obj => (World: WorldOf(obj), Elem: ReadPrimaryElement(obj).ElementHash))
                 .Where(g => g.Key.World >= 0 && g.Key.Elem != 0 && g.Count() > 1)
                 .ToList();
@@ -316,9 +372,9 @@ public static class InventoryService
                     }
                 }
 
-                if (totalMass <= 0) continue;
+                if (totalMass <= 0 || totalMass > float.MaxValue || !double.IsFinite(weightedTemp)) continue;
 
-                WritePrimaryElement(keeper, null, (float)Math.Min(totalMass, 100000.0), (float)(weightedTemp / totalMass), clearDisease: true);
+                WritePrimaryElement(keeper, null, (float)totalMass, (float)(weightedTemp / totalMass), clearDisease: true);
                 for (int i = 1; i < items.Count; i++)
                 {
                     group.Objects.Remove(items[i]);
@@ -379,11 +435,13 @@ public static class InventoryService
 
     private static GameObjectRecord CreateSyntheticElementRecord(ColonySave save, int elementHash, float mass, float temperatureKelvin, float x, float y)
     {
-        int instanceId = SaveContext.AllocateInstanceId(save);
-        var prefabId = new KObj { TypeName = "KPrefabID" };
-        prefabId.Members.Add(new KMember { Name = "InstanceID", Value = new KNumber { Kind = SerializationKind.Int32, Bits = unchecked((uint)instanceId) } });
-        prefabId.Members.Add(new KMember { Name = "serializedTags", Value = new KSequence { Kind = SerializationKind.HashSet } });
-
+        InstalledTemplates.Ensure(save.Templates, "KPrefabID", "Tag", "PrimaryElement", "HashedString");
+        var prefabId = InstalledTemplates.Create(save.Templates, "KPrefabID");
+        var primary = InstalledTemplates.Create(save.Templates, "PrimaryElement");
+        if (prefabId.Find("InstanceID") is not KNumber id || primary.Find("ElementID") is not KEnum ||
+            primary.Find("Units") is not KReal || primary.Find("_Temperature") is not KReal)
+            throw new SaveFormatException("Unsupported item schema.");
+        id.Bits = unchecked((uint)SaveContext.AllocateInstanceId(save));
         var record = new GameObjectRecord
         {
             X = x,
@@ -397,16 +455,8 @@ public static class InventoryService
         };
         record.Components.Add(new ComponentRecord { TypeName = "KPrefabID", Body = prefabId });
 
-        var diseaseId = new KObj { TypeName = "HashedString" };
-        diseaseId.Members.Add(new KMember { Name = "hash", Value = new KNumber { Kind = SerializationKind.Int32, Bits = 0 } });
-
-        var primary = new KObj { TypeName = "PrimaryElement" };
-        primary.Members.Add(new KMember { Name = "ElementID", Value = new KEnum { TypeName = "SimHashes", Value = elementHash } });
-        primary.Members.Add(new KMember { Name = "_Temperature", Value = new KReal { IsDouble = false, Value = temperatureKelvin } });
-        primary.Members.Add(new KMember { Name = "diseaseID", Value = diseaseId });
-        primary.Members.Add(new KMember { Name = "diseaseCount", Value = new KNumber { Kind = SerializationKind.Int32, Bits = 0 } });
-        primary.Members.Add(new KMember { Name = "Units", Value = new KReal { IsDouble = false, Value = mass } });
         record.Components.Add(new ComponentRecord { TypeName = "PrimaryElement", Body = primary });
+        WritePrimaryElement(record, elementHash, mass, temperatureKelvin);
         return record;
     }
 }

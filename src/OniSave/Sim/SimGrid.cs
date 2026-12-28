@@ -135,6 +135,15 @@ public sealed class SimGrid
         return (uint)x < (uint)Width && (uint)y < (uint)Height;
     }
 
+    // SequenceEqual uses the runtime's vectorized byte comparison on supported CPUs.
+    // Check contiguous ranges without reinterpreting floats or touching other layers.
+    internal bool EqualRange(SimGrid other, int start, int length) =>
+        _blob.AsSpan(CellAt(start), length * CellSize).SequenceEqual(other._blob.AsSpan(other.CellAt(start), length * CellSize))
+        && (!HasDisease || !other.HasDisease || _blob.AsSpan(DiseaseAt(start), length * DiseaseSize)
+            .SequenceEqual(other._blob.AsSpan(other.DiseaseAt(start), length * DiseaseSize)))
+        && (!HasBackwall || !other.HasBackwall || _blob.AsSpan(TailAt(start), length * TailSize)
+            .SequenceEqual(other._blob.AsSpan(other.TailAt(start), length * TailSize)));
+
     public int Element(int index)
     {
         return BinaryPrimitives.ReadInt32LittleEndian(_blob.AsSpan(CellAt(index)));

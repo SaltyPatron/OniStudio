@@ -46,6 +46,19 @@ public sealed class TemplateDirectory
         return _byName.TryGetValue(name, out template!);
     }
 
+    internal void Append(ObjectTemplate template)
+    {
+        _byName.Add(template.Name, template);
+        Templates.Add(template);
+    }
+
+    internal void Restore(IReadOnlyList<ObjectTemplate> templates)
+    {
+        _byName.Clear();
+        Templates.Clear();
+        foreach (var item in templates) Append(item);
+    }
+
     public static TemplateDirectory Read(KleiReader reader)
     {
         var directory = new TemplateDirectory();
@@ -67,8 +80,7 @@ public sealed class TemplateDirectory
                 });
             }
 
-            directory.Templates.Add(template);
-            directory._byName[name] = template;
+            directory.Append(template);
         }
 
         return directory;

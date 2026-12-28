@@ -15,6 +15,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OniSave\OniSave.csproj" />
+    <ProjectReference Include="..\..\src\OniStudio.Mcp\OniStudio.Mcp.csproj" />
+    <Compile Include="../../src/OniStudio.LiveMod/ReplyOutbox.cs" Link="ReplyOutbox.cs" />
+    <Compile Include="../../src/OniStudio.LiveMod/RequestPulse.cs" Link="RequestPulse.cs" />
   </ItemGroup>
 
 </Project>

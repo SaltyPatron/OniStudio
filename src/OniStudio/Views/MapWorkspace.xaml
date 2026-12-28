@@ -15,9 +15,10 @@
         <Border Grid.Row="0" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="10,8">
             <StackPanel>
                 <WrapPanel VerticalAlignment="Center">
-                    <WrapPanel x:Name="ToolButtons" Margin="0,0,10,2"/>
-                    <Button Content="Undo" Click="UndoClick" Margin="0,0,4,2" Padding="9,4" ToolTip="Undo terrain edit (Ctrl+Z)"/>
-                    <Button Content="Redo" Click="RedoClick" Margin="0,0,10,2" Padding="9,4" ToolTip="Redo terrain edit (Ctrl+Y)"/>
+                    <ComboBox x:Name="ToolChooser" Width="155" Margin="0,0,8,2" ToolTip="Pick an editing tool" SelectionChanged="ChangeTool"/>
+                    <Button Content="Fit" Click="FitWorldClick" Margin="0,0,8,2" Padding="9,4"/>
+                    <Button Content="Undo" Click="UndoClick" Margin="0,0,4,2" Padding="9,4" ToolTip="Undo map edit (Ctrl+Z)"/>
+                    <Button Content="Redo" Click="RedoClick" Margin="0,0,10,2" Padding="9,4" ToolTip="Redo map edit (Ctrl+Y)"/>
 
                     <TextBlock Text="Overlay" VerticalAlignment="Center" Margin="0,0,6,2" Foreground="{DynamicResource App.Muted}"/>
                     <ComboBox x:Name="OverlayBox" Width="116" Margin="0,0,10,2" SelectionChanged="OverlayChanged">
@@ -29,6 +30,7 @@
                         <ComboBoxItem Content="Backwall"/>
                     </ComboBox>
 
+                    <WrapPanel x:Name="SizeControls">
                     <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,5,2" Foreground="{DynamicResource App.Muted}"/>
                     <ComboBox x:Name="SizeBox" Width="68" Margin="0,0,8,2" SelectionChanged="BrushSizeChanged">
                         <ComboBoxItem Content="1×1" Tag="0" IsSelected="True"/>
@@ -38,12 +40,16 @@
                         <ComboBoxItem Content="15×15" Tag="7"/>
                     </ComboBox>
                     <CheckBox x:Name="CircleBox" Content="Circle" IsChecked="True" Margin="0,0,10,2" Checked="BrushShapeChanged" Unchecked="BrushShapeChanged"/>
-                    <CheckBox x:Name="GridBox" Content="Grid" IsChecked="False" Margin="0,0,10,2" Checked="LayerToggleChanged" Unchecked="LayerToggleChanged" ToolTip="Show 1×1 tile grid and 4-tile story guide lines (G)"/>
-                    <Button x:Name="InteriorToggleBtn" Content="Interior: O₂" Click="InteriorToggleClick" Margin="0,0,10,2" Padding="8,4" ToolTip="Toggle fill element for Room Shell and Excavate tools (Oxygen 2 kg @ 21 °C vs Vacuum)"/>
+                    </WrapPanel>
+                    <Button Content="Layers &amp; actions ▾" Click="ToggleActions" Margin="0,0,6,2"/>
+                    <Button x:Name="InteriorToggleBtn" Content="Interior: O₂" Click="InteriorToggleClick" Margin="0,0,10,2" Padding="8,4"/>
+                </WrapPanel>
+                <WrapPanel x:Name="MapActions" Visibility="Collapsed" Margin="0,5,0,0">
+                    <CheckBox x:Name="GridBox" Content="Grid" IsChecked="False" Margin="0,0,10,2" Checked="LayerToggleChanged" Unchecked="LayerToggleChanged" ToolTip="Show the 1×1 tile grid (G)"/>
                     <CheckBox x:Name="EntitiesBox" Content="Entities" IsChecked="True" Margin="0,0,10,2" Checked="LayerToggleChanged" Unchecked="LayerToggleChanged"/>
                     <CheckBox x:Name="FogBox" Content="Fog" IsChecked="False" Margin="0,0,10,2" Checked="LayerToggleChanged" Unchecked="LayerToggleChanged"/>
 
-                    <Button Content="Fit World" Click="FitWorldClick" Margin="0,0,6,2" Padding="9,4"/>
+                    <Button Content="Eyedropper" Click="SampleClick" Margin="0,0,6,2" Padding="9,4"/>
                     <Button Content="Reveal Map" Click="RevealClick" Margin="0,0,6,2" Padding="9,4"/>
                     <Button Content="Purge Germs" Click="PurgeGermsClick" Margin="0,0,6,2" Padding="9,4"/>
                     <Button Content="Purge Rad" Click="PurgeRadClick" Margin="0,0,0,2" Padding="9,4"/>
@@ -52,6 +58,9 @@
                 <!-- Brush configuration strip -->
                 <WrapPanel x:Name="BrushStrip" Margin="0,5,0,0" VerticalAlignment="Center"/>
 
+                <Expander x:Name="Library" Header="Saved brushes and stamps" Margin="0,5,0,0">
+                    <WrapPanel x:Name="TemplateStrip" Margin="0,5,0,0"/>
+                </Expander>
                 <!-- Tile-Pick Mode Banner (shown when Spawner / Geysers asks user to pick a tile) -->
                 <Border x:Name="TilePickBanner" Visibility="Collapsed" Background="#1F6FEB" CornerRadius="5" Padding="12,7" Margin="0,8,0,0">
                     <DockPanel>
@@ -75,12 +84,17 @@
 
             <Border Grid.Column="2" Background="{DynamicResource App.Surface}" Padding="6">
                 <TabControl x:Name="RightTabs" Background="{DynamicResource App.Surface}" BorderThickness="0">
-                    <TabItem Header="Cell Inspector">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,8,4,4">
+                    <TabItem Header="Inspector">
+                        <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" Padding="4,8,4,4">
                             <StackPanel x:Name="InspectorPanel"/>
                         </ScrollViewer>
                     </TabItem>
 
+                    <TabItem x:Name="RoomsTab" Header="Rooms" ToolTip="Floor and shaft guides, snapping and colony center">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6,8,6,4">
+                            <StackPanel x:Name="RoomPanel"/>
+                        </ScrollViewer>
+                    </TabItem>
                     <TabItem x:Name="BlueprintsTabItem" Header="Blueprints">
                         <Grid Margin="4,8,4,4">
                             <Grid.RowDefinitions>
@@ -148,7 +162,7 @@
         <Border Grid.Row="2" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,1,0,0" Padding="10,5">
             <DockPanel>
                 <TextBlock x:Name="HintText" DockPanel.Dock="Right" Foreground="{DynamicResource App.Muted}"
-                           Text="Wheel: Zoom  •  Right/Middle-Drag: Pan  •  Right-Click: Eyedropper  •  G: Grid"/>
+                           Text="Wheel to zoom   ·   Right-drag to pan   ·   Ctrl+click to group"/>
                 <TextBlock x:Name="HudText" Foreground="{DynamicResource App.Text}" Text="Hover or click any cell."/>
             </DockPanel>
         </Border>

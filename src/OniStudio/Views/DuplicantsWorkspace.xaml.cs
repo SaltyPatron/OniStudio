@@ -33,6 +33,13 @@ public partial class DuplicantsWorkspace : UserControl
         return 1;
     }
 
+    public void SelectDuplicant(GameObjectRecord obj)
+    {
+        _selected = obj;
+        Refresh();
+        if (RosterList.SelectedItem != null) RosterList.ScrollIntoView(RosterList.SelectedItem);
+    }
+
     public void Refresh()
     {
         RosterList.Items.Clear();
@@ -65,8 +72,10 @@ public partial class DuplicantsWorkspace : UserControl
             string model = SaveContext.GetDuplicantModel(save, d);
             bool isBionic = model == SaveContext.BionicModel;
             string name = DuplicantService.GetName(d);
-            int mastered = DuplicantService.GetMasteredSkills(d).Count;
-            int validTotal = catalog.GetSkillsFor(model, _session.ActiveDlcs).Count;
+            var valid = catalog.GetSkillsFor(model, _session.ActiveDlcs);
+            var owned = DuplicantService.GetMasteredSkills(d);
+            int mastered = valid.Count(s => owned.Contains(s.Id));
+            int validTotal = valid.Count;
             List<DuplicantAttrRow> attrs = DuplicantService.GetAttributeLevels(d, catalog);
             int maxAttr = attrs.Count > 0 ? attrs.Max(a => a.Level) : 0;
 
@@ -129,6 +138,7 @@ public partial class DuplicantsWorkspace : UserControl
     {
         DupeQuickActions.Children.Clear();
         ProfilePanel.Children.Clear();
+        SuperPanel.Children.Clear();
         StatsPanel.Children.Clear();
         SkillsPanel.Children.Clear();
         TraitsPanel.Children.Clear();
@@ -157,21 +167,24 @@ public partial class DuplicantsWorkspace : UserControl
         List<StoredItem> pockets = InventoryService.GetPocketItems(save, dupe);
 
         // Live counters right on sub-tab headers!
-        TabStats.Header = $"Vitals & Stats ({attrs.Count})";
-        TabSkills.Header = $"Skills ({mastered.Count}/{validSkills.Count})";
-        TabTraits.Header = $"Traits ({traits.Count}) & Priorities";
-        TabPockets.Header = $"Pockets ({pockets.Count})";
+        TabStats.Header = $"Vitals ({attrs.Count})";
+        int validOwned = validSkills.Count(s => mastered.Contains(s.Id));
+        TabSkills.Header = $"Skills ({validOwned}/{validSkills.Count})";
+        TabTraits.Header = $"Traits ({traits.Count})";
+        TabPockets.Header = "Gear & pockets";
 
         SelectedName.Text = name;
-        SelectedSubtitle.Text = $"Personality: {personality}  •  Pos ({dupe.X:0.#}, {dupe.Y:0.#})  •  Skills: {mastered.Count}/{validSkills.Count}  •  Traits: {traits.Count}  •  Pockets: {pockets.Count}";
+        SelectedSubtitle.Text = $"Personality: {personality}  •  Pos ({dupe.X:0.#}, {dupe.Y:0.#})  •  Skills: {validOwned}/{validSkills.Count}  •  Traits: {traits.Count}  •  Pockets: {pockets.Count}";
         ModelBadge.Visibility = Visibility.Visible;
         ModelBadge.Background = new SolidColorBrush(isBionic ? Color.FromRgb(42, 108, 152) : Color.FromRgb(56, 122, 84));
         ModelBadgeText.Text = isBionic ? "BIONIC" : "ORGANIC";
 
         BuildQuickActions(save, dupe, catalog);
         BuildProfileTab(save, dupe, catalog, model);
+        BuildSuperTab(save, dupe, catalog, isBionic);
         BuildStatsTab(save, dupe, catalog, attrs);
         BuildSkillsTab(save, dupe, catalog, model, validSkills, mastered);
+        BuildModifiers(save, dupe, catalog);
         BuildTraitsTab(save, dupe, catalog, traits);
         BuildPocketsTab(save, dupe, pockets);
     }
@@ -186,24 +199,12 @@ public partial class DuplicantsWorkspace : UserControl
             DupeQuickActions.Children.Add(btn);
         }
 
-        AddBtn("Super Saiyan", () =>
-        {
-            DuplicantService.MakeSuperSaiyanMeep(save, dupe, catalog, 1000);
-            _session.NotifyMutated($"Transformed into {DuplicantService.GetName(dupe)} (Meep face + Nikola hair_021).");
-            Refresh();
-        }, "AccentButton", "Meep face + Nikola's golden spiky hair (hair_021) + Golden outfit + Immortal Shield + 1000 stats + model-valid skills");
+        AddBtn("Configure Super", () => SubTabs.SelectedItem = TabSuper, "AccentButton");
 
-        AddBtn("Super (1000)", () =>
+        AddBtn("Survival settings", () =>
         {
-            DuplicantService.MakeSuperDuplicant(save, dupe, catalog, 1000);
-            _session.NotifyMutated($"Boosted {DuplicantService.GetName(dupe)} to 1000 stats with valid skills.");
-            Refresh();
-        });
-
-        AddBtn("Immortal Shield", () =>
-        {
-            DuplicantService.ApplyImmortalHazardShield(save, dupe, catalog);
-            _session.NotifyMutated("Applied Immortal Hazard Shield.");
+            DuplicantService.ApplySurvivalSettings(save, dupe);
+            _session.NotifyMutated("Healed vitals and enabled incapacitation. Organic duplicants also get the experimental recovery tag.");
             RenderSelected();
         });
 
@@ -264,7 +265,7 @@ public partial class DuplicantsWorkspace : UserControl
         var portraitImg = new Image
         {
             Width = 112,
-            Height = 112,
+            Height = 154,
             Stretch = Stretch.Uniform,
             Margin = new Thickness(0, 0, 18, 0),
             VerticalAlignment = VerticalAlignment.Top,
@@ -276,7 +277,9 @@ public partial class DuplicantsWorkspace : UserControl
             int mouth = DuplicantService.GetAccessorySlot(dupe, "mouth");
             int hair = DuplicantService.GetAccessorySlot(dupe, "hair");
             string hat = DuplicantService.GetHat(dupe);
-            portraitImg.Source = Rendering.GameAssetAtlas.Current.RenderDuplicantPortrait(head, eyes, mouth, hair, hat);
+            portraitImg.Source = Rendering.GameAssetAtlas.Current.RenderDuplicantPortrait(head, eyes, mouth, hair, hat,
+                DuplicantService.GetAccessorySlot(dupe, "body"), DuplicantService.GetAccessorySlot(dupe, "skin"),
+                DuplicantService.GetOutfit(dupe, catalog, "Clothing"));
             portraitImg.Visibility = portraitImg.Source != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -447,11 +450,12 @@ public partial class DuplicantsWorkspace : UserControl
 
                 var picker = new SearchablePicker(340) { HorizontalAlignment = HorizontalAlignment.Left };
                 picker.SetOptions(options, current);
-                picker.OptionCommitted += opt =>
+                picker.OptionCommitted += opt => RunSuper(() =>
                 {
                     DuplicantService.SetOutfitItem(save, dupe, category, opt.Value, catalog);
-                    _session.NotifyMutated($"Equipped {label}: {opt.Display}.");
-                };
+                    UpdatePortrait();
+                    _session.NotifyMutated($"Updated {label} skin to {opt.Display}.");
+                });
                 AddRow(outfitGrid, ref outIdx, label, picker);
             }
 
@@ -460,8 +464,20 @@ public partial class DuplicantsWorkspace : UserControl
             AddOutfitPicker("Gloves", "DupeGloves");
             AddOutfitPicker("Shoes", "DupeShoes");
 
-            int outfitCount = catalog.ClothingItems.Count(c => c.Category is "DupeTops" or "DupeBottoms" or "DupeGloves" or "DupeShoes");
-            ProfilePanel.Children.Add(new SectionCard("Outfit & Cosmetics", $"All {outfitCount} Duplicant clothing blueprints harvested live from ONI's BlueprintProvider (WearableAccessorizer).", outfitGrid));
+            ProfilePanel.Children.Add(new SectionCard("Everyday clothes", "The portrait uses available local clothing layers. Equipment can cover these in game.", outfitGrid));
+            foreach (var suit in catalog.ClothingItems.Where(c => c.OutfitType != "Clothing").GroupBy(c => c.OutfitType))
+            {
+                outfitGrid = CreateFormGrid();
+                outIdx = 0;
+                foreach (string category in suit.Select(c => c.Category).Distinct().Order())
+                    AddOutfitPicker(category.Replace(suit.Key, ""), category);
+                ProfilePanel.Children.Add(new Expander
+                {
+                    Header = $"{suit.Key} skins · {suit.Count()} pieces",
+                    Content = new SectionCard("Suit cosmetics", "Applies when the matching suit is worn. Keeps the physical equipment and its stats.", outfitGrid),
+                    Margin = new Thickness(0, 0, 0, 10)
+                });
+            }
         }
 
         // 4. Bionic Boosters (BionicUpgradesMonitor)
@@ -637,23 +653,58 @@ public partial class DuplicantsWorkspace : UserControl
             groupsPanel.Children.Add(grpBox);
         }
 
-        SkillsPanel.Children.Add(new SectionCard($"Skills ({mastered.Count} / {validSkills.Count} valid for {model})", "Filtered by Duplicant model and save DLCs to guarantee zero SkillAttributePerk OnSpawn() exceptions.", groupsPanel, headerBar));
+        var extra = catalog.SkillInfos.Where(s => !validSkills.Any(v => v.Id == s.Id)).OrderBy(s => s.Id).ToList();
+        if (extra.Count > 0)
+        {
+            var risk = new WrapPanel();
+            foreach (var skill in extra)
+            {
+                var option = new CheckBox { Content = skill.Id, IsChecked = mastered.Contains(skill.Id),
+                    ToolTip = $"{skill.RequiredDuplicantModel} {string.Join(", ", skill.RequiredDlcIds)}", Margin = new Thickness(4) };
+                option.Click += (_, _) => { DuplicantService.SetSkillMastered(dupe, skill.Id, option.IsChecked == true); _session.MarkDirty(); Refresh(); };
+                risk.Children.Add(option);
+            }
+            var repair = new Button { Content = "Remove known incompatible skills", Margin = new Thickness(4) };
+            repair.Click += (_, _) => { DuplicantService.StripIncompatibleSkills(save, dupe, catalog); _session.NotifyMutated(); Refresh(); };
+            risk.Children.Add(repair);
+            SkillsPanel.Children.Add(new Expander { Header = $"Experimental · Other models, inactive DLC and retired skills ({extra.Count(s => mastered.Contains(s.Id))} mastered) · May prevent loading",
+                Content = risk, Margin = new Thickness(0, 0, 0, 8) });
+        }
+        var unknown = mastered.Where(id => !catalog.TryGetSkill(id, out _)).Order().ToArray();
+        if (unknown.Length > 0)
+        {
+            var entries = new WrapPanel();
+            foreach (string id in unknown)
+            {
+                var remove = new Button { Content = $"{id} ×", Margin = new Thickness(4),
+                    ToolTip = "Remove this saved mastery and grant. It may belong to a mod." };
+                remove.Click += (_, _) =>
+                {
+                    DuplicantService.SetSkillMastered(dupe, id, false);
+                    _session.NotifyMutated($"Removed saved skill {id}.");
+                    Refresh();
+                };
+                entries.Children.Add(remove);
+            }
+            SkillsPanel.Children.Add(new Expander { Header = $"Unrecognized saved skills ({unknown.Length}) · excluded from counts", Content = entries });
+        }
+        int validOwned = validSkills.Count(s => mastered.Contains(s.Id));
+        SkillsPanel.Children.Add(new SectionCard($"Skills ({validOwned} / {validSkills.Count} valid for {model})", "Filtered by model and active DLC. Cross-model perks can reference missing attributes on spawn.", groupsPanel, headerBar));
 
         HashSet<string> interests = DuplicantService.GetInterests(dupe, catalog);
-        bool isBionic = model == SaveContext.BionicModel;
-        List<string> validGroups = catalog.SkillGroups.Where(g => isBionic || !g.Equals("BionicSkills", StringComparison.OrdinalIgnoreCase)).ToList();
+        List<string> validGroups = DuplicantService.InterestGroups(save, dupe, catalog);
         var intWrap = new WrapPanel();
         foreach (string sg in validGroups)
         {
             string captured = sg;
             var cb = new CheckBox { Content = catalog.LabelOf(captured), IsChecked = interests.Contains(captured), Margin = new Thickness(0, 0, 16, 8), MinWidth = 140 };
-            cb.Checked += (_, _) => DuplicantService.SetInterest(dupe, captured, 5f);
-            cb.Unchecked += (_, _) => DuplicantService.SetInterest(dupe, captured, 0f);
+            cb.Checked += (_, _) => { DuplicantService.SetInterest(dupe, captured, 5f); _session.MarkDirty(); };
+            cb.Unchecked += (_, _) => { DuplicantService.SetInterest(dupe, captured, 0f); _session.MarkDirty(); };
             intWrap.Children.Add(cb);
         }
 
         var grantAllIntBtn = new Button { Content = $"Grant All {validGroups.Count} Interests" };
-        grantAllIntBtn.Click += (_, _) => { DuplicantService.GrantAllInterests(save, dupe, catalog, 10f); RenderSelected(); };
+        grantAllIntBtn.Click += (_, _) => { DuplicantService.GrantAllInterests(save, dupe, catalog, 10f); _session.MarkDirty(); RenderSelected(); };
         SkillsPanel.Children.Add(new SectionCard($"Interests / Passions ({interests.Count}/{validGroups.Count})", "Grants morale bonus when mastering skills in matching branches.", intWrap, grantAllIntBtn));
     }
 
@@ -670,12 +721,12 @@ public partial class DuplicantsWorkspace : UserControl
             string id = traitPicker.SelectedValueId;
             if (!string.IsNullOrEmpty(id))
             {
-                DuplicantService.AddTrait(dupe, id);
+                DuplicantService.AddTrait(dupe, id); _session.MarkDirty();
                 RenderSelected();
             }
         };
         var cleanBtn = new Button { Content = "Remove Bad Traits" };
-        cleanBtn.Click += (_, _) => { DuplicantService.RemoveBadTraits(dupe, catalog); RenderSelected(); };
+        cleanBtn.Click += (_, _) => { DuplicantService.RemoveBadTraits(dupe, catalog); _session.MarkDirty(); RenderSelected(); };
         addBar.Children.Add(traitPicker);
         addBar.Children.Add(addBtn);
         addBar.Children.Add(cleanBtn);
@@ -691,7 +742,7 @@ public partial class DuplicantsWorkspace : UserControl
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             sp.Children.Add(new TextBlock { Text = catalog.LabelOf(captured), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), ToolTip = captured });
             var xBtn = new Button { Content = "×", Padding = new Thickness(5, 0, 5, 0), FontWeight = FontWeights.Bold };
-            xBtn.Click += (_, _) => { DuplicantService.RemoveTrait(dupe, captured); RenderSelected(); };
+            xBtn.Click += (_, _) => { DuplicantService.RemoveTrait(dupe, captured); _session.MarkDirty(); RenderSelected(); };
             sp.Children.Add(xBtn);
             pill.Child = sp;
             pills.Children.Add(pill);
@@ -707,13 +758,13 @@ public partial class DuplicantsWorkspace : UserControl
         var maxPrioBtn = new Button { Content = "All = ↑↑ Very High", Margin = new Thickness(0, 0, 6, 0) };
         maxPrioBtn.Click += (_, _) =>
         {
-            foreach ((string cg, _) in priorities) ScheduleService.SetChorePriority(dupe, cg, cg == "Recreation" ? 3 : 5);
+            foreach ((string cg, _) in priorities) ScheduleService.SetChorePriority(dupe, cg, cg == "Recreation" ? 3 : 5); _session.MarkDirty();
             RenderSelected();
         };
         var stdPrioBtn = new Button { Content = "Reset = — Standard" };
         stdPrioBtn.Click += (_, _) =>
         {
-            foreach ((string cg, _) in priorities) ScheduleService.SetChorePriority(dupe, cg, 3);
+            foreach ((string cg, _) in priorities) ScheduleService.SetChorePriority(dupe, cg, 3); _session.MarkDirty();
             RenderSelected();
         };
         prioHeader.Children.Add(maxPrioBtn);
@@ -728,7 +779,7 @@ public partial class DuplicantsWorkspace : UserControl
             card.SetResourceReference(Border.BorderBrushProperty, "App.Line");
             var dock = new DockPanel();
             var box = new ComboBox { Width = 115, ItemsSource = prioLabels, SelectedIndex = Math.Clamp(prio, 0, 5) };
-            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) ScheduleService.SetChorePriority(dupe, capturedCg, box.SelectedIndex); };
+            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) { ScheduleService.SetChorePriority(dupe, capturedCg, box.SelectedIndex); _session.MarkDirty(); } };
             DockPanel.SetDock(box, Dock.Right);
             dock.Children.Add(box);
             dock.Children.Add(new TextBlock { Text = catalog.LabelOf(capturedCg), VerticalAlignment = VerticalAlignment.Center });
@@ -741,36 +792,49 @@ public partial class DuplicantsWorkspace : UserControl
 
     private void BuildPocketsTab(ColonySave save, GameObjectRecord dupe, List<StoredItem> pockets)
     {
+        BuildEquipment(save, dupe);
         var body = new StackPanel();
 
         var spawnBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
         var picker = new SearchablePicker(260);
+        var category = new ComboBox { Width = 170, Margin = new Thickness(0, 0, 8, 0),
+            ItemsSource = _session.Items.Categories.Prepend("All"), SelectedIndex = 0 };
+        category.SelectionChanged += (_, _) => picker.SetOptions(_session.BuildSpawnableOptions((string)category.SelectedItem));
         picker.SetOptions(_session.BuildSpawnableOptions());
-        var massField = new NumericField(1000, 0.01, 100000, true, "Mass:", "kg", 75) { Margin = new Thickness(8, 0, 8, 0) };
+        var massField = new NumericField(1, 0.001, float.MaxValue, true, "Per object", "units", 75) { Margin = new Thickness(8, 0, 8, 0) };
+        var objectCount = new NumericField(1, 1, 100000, false, "Objects", boxWidth: 65);
         var tempField = new NumericField(20, -273.15, 5000, true, "Temp:", "°C", 65) { Margin = new Thickness(0, 0, 8, 0) };
         picker.OptionCommitted += opt =>
         {
             if (_session.Elements.TryGet(opt.Value, out ElementMember em))
             {
+                massField.UnitText = "kg";
                 (float defM, float safeT) = _session.Elements.StableDefaultsFor(em.Hash);
                 if (defM > 0f) massField.Value = defM;
                 if (safeT > 0f) tempField.Value = Math.Round(safeT - 273.15, 1);
             }
+            else massField.UnitText = "units";
         };
 
         var addBtn = new Button { Content = "+ Add to Pockets", Style = (Style)FindResource("AccentButton") };
-        addBtn.Click += (_, _) =>
+        addBtn.Click += (_, _) => RunSuper(() =>
         {
             string id = picker.SelectedValueId;
             if (string.IsNullOrEmpty(id)) return;
-            if (InventoryService.SpawnToPockets(save, _session.Elements, dupe, id, massField.FloatValue, (float)(tempField.Value + 273.15)))
+            var food = _session.Catalog.Prefab(id).Food;
+            if (!GameCatalog.IsDlcAllowed(food?.RequiredDlc, food?.ForbiddenDlc, _session.ActiveDlcs)
+                && MessageBox.Show("This food requires different DLC. Add it anyway?", "DLC mismatch", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (InventoryService.SpawnToPockets(save, _session.Elements, dupe, id, massField.FloatValue, (float)(tempField.Value + 273.15), objectCount.IntValue))
             {
-                _session.NotifyMutated($"Added {massField.FloatValue} kg of {id} to pockets.");
+                _session.NotifyMutated($"Added {objectCount.IntValue} × {id} at {massField.FloatValue} {massField.UnitText} each.");
                 RenderSelected();
             }
-        };
+            else _session.ReportStatus("Unable to create the item or bind this storage.", true);
+        });
+        spawnBar.Children.Add(category);
         spawnBar.Children.Add(picker);
         spawnBar.Children.Add(massField);
+        spawnBar.Children.Add(objectCount);
         spawnBar.Children.Add(tempField);
         spawnBar.Children.Add(addBtn);
         body.Children.Add(spawnBar);
@@ -792,7 +856,8 @@ public partial class DuplicantsWorkspace : UserControl
                 var row = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
                 row.Children.Add(new TextBlock { Text = $"[{idx}] {_session.Catalog.DisplayOf(item.Tag)}", Width = 180, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
-                if (elemHash != 0)
+                bool material = _session.Elements.TryGet(item.Tag, out _);
+                if (elemHash != 0 && material)
                 {
                     var elemPicker = new SearchablePicker(165) { Margin = new Thickness(0, 0, 10, 0) };
                     elemPicker.SetOptions(elemOptions, _session.Elements.NameOf(elemHash));
@@ -800,24 +865,27 @@ public partial class DuplicantsWorkspace : UserControl
                     {
                         if (_session.Elements.TryGet(opt.Value, out ElementMember em))
                         {
+                            item.Tag = em.Name;
                             InventoryService.WritePrimaryElement(item.Object, em.Hash, null, null, clearDisease: false);
+                            _session.NotifyMutated();
+                            RenderSelected();
                         }
                     };
                     row.Children.Add(elemPicker);
                 }
 
-                var mField = new NumericField(mass, 0.001, 100000, true, "Mass:", "kg", 75) { Margin = new Thickness(0, 0, 10, 0) };
-                mField.ValueCommitted += v => InventoryService.WritePrimaryElement(item.Object, null, (float)v, null, clearDisease: false);
+                var mField = new NumericField(mass, 0.001, 100000, true, "Amount", material ? "kg" : "u", 75) { Margin = new Thickness(0, 0, 10, 0) };
+                mField.ValueCommitted += v => { InventoryService.WritePrimaryElement(item.Object, null, (float)v, null, clearDisease: false); _session.MarkDirty(); };
                 row.Children.Add(mField);
 
                 var tField = new NumericField(tempK - 273.15, -273.15, 5000, true, "Temp:", "°C", 65) { Margin = new Thickness(0, 0, 10, 0) };
-                tField.ValueCommitted += v => InventoryService.WritePrimaryElement(item.Object, null, null, (float)(v + 273.15), clearDisease: false);
+                tField.ValueCommitted += v => { InventoryService.WritePrimaryElement(item.Object, null, null, (float)(v + 273.15), clearDisease: false); _session.MarkDirty(); };
                 row.Children.Add(tField);
 
                 var inspectBtn = new Button { Content = "Inspect", Margin = new Thickness(0, 0, 6, 0) };
                 inspectBtn.Click += (_, _) => _session.InspectRaw(item.Object);
                 var remBtn = new Button { Content = "Remove", Style = (Style)FindResource("DangerButton") };
-                remBtn.Click += (_, _) => { pockets.RemoveAt(idx); RenderSelected(); };
+                remBtn.Click += (_, _) => { pockets.RemoveAt(idx); _session.MarkDirty(); RenderSelected(); };
                 row.Children.Add(inspectBtn);
                 row.Children.Add(remBtn);
                 body.Children.Add(row);
@@ -825,7 +893,7 @@ public partial class DuplicantsWorkspace : UserControl
         }
 
         var clearBtn = new Button { Content = "Clear Pockets", IsEnabled = pockets.Count > 0 };
-        clearBtn.Click += (_, _) => { pockets.Clear(); RenderSelected(); };
+        clearBtn.Click += (_, _) => { pockets.Clear(); _session.MarkDirty(); RenderSelected(); };
         PocketsPanel.Children.Add(new SectionCard($"Pocket Inventory ({pockets.Count} items)", null, body, clearBtn));
     }
 
@@ -833,7 +901,9 @@ public partial class DuplicantsWorkspace : UserControl
     private void SpawnSuperClick(object sender, RoutedEventArgs e) => SpawnBatch(makeSuper: true, superSaiyan: false);
     private void SpawnSuperSaiyanClick(object sender, RoutedEventArgs e) => SpawnBatch(makeSuper: true, superSaiyan: true);
 
-    private void SpawnBatch(bool makeSuper, bool superSaiyan)
+    private void SpawnBatch(bool makeSuper, bool superSaiyan) => RunSuper(() => SpawnSelected(makeSuper, superSaiyan));
+
+    private void SpawnSelected(bool makeSuper, bool superSaiyan)
     {
         if (_session.Save == null) return;
         int qty = SelectedSpawnQty();
@@ -842,8 +912,10 @@ public partial class DuplicantsWorkspace : UserControl
         for (int i = 0; i < qty; i++)
         {
             GameObjectRecord? created = superSaiyan
-                ? DuplicantService.SpawnSuperSaiyanMeep(_session.Save, _session.Catalog)
-                : DuplicantService.SpawnNewDuplicant(_session.Save, _session.Catalog, makeSuper: makeSuper);
+                ? _spawnAsMeep
+                    ? DuplicantService.SpawnSuperSaiyanMeep(_session.Save, _session.Catalog, _super)
+                    : DuplicantService.SpawnSuperLook(_session.Save, _session.Catalog, _super)
+                : DuplicantService.SpawnNewDuplicant(_session.Save, _session.Catalog, makeSuper: makeSuper, config: _super);
             if (created != null)
             {
                 last = created;
@@ -851,34 +923,26 @@ public partial class DuplicantsWorkspace : UserControl
             }
         }
 
-        if (last != null)
-        {
-            _selected = last;
-            string label = superSaiyan ? "Super Saiyan" : makeSuper ? "Super" : "Standard";
-            _session.NotifyMutated(spawned == 1
-                ? $"Spawned {DuplicantService.GetName(last)} ({DuplicantService.GetDuplicants(_session.Save).Count} total)."
-                : $"Spawned {spawned} {label} Duplicants ({DuplicantService.GetDuplicants(_session.Save).Count} total).");
-            Refresh();
-        }
-    }
-
-    private void MakeAllSuperClick(object sender, RoutedEventArgs e)
-    {
-        if (_session.Save == null) return;
-        IReadOnlyList<GameObjectRecord> dupes = DuplicantService.GetDuplicants(_session.Save);
-        foreach (GameObjectRecord d in dupes) DuplicantService.MakeSuperDuplicant(_session.Save, d, _session.Catalog, 1000);
-        _session.NotifyMutated($"Boosted all {dupes.Count} Duplicants to 1000 stats with valid skills.");
+        if (last == null) { _session.ReportStatus("No compatible donor in this colony. Super Meep needs an organic duplicant.", true); return; }
+        _selected = last;
+        string label = superSaiyan ? "Super Meep" : makeSuper ? "Super" : "Standard";
+        _session.NotifyMutated(spawned == 1
+            ? $"Spawned {DuplicantService.GetName(last)} ({DuplicantService.GetDuplicants(_session.Save).Count} total)."
+            : $"Spawned {spawned} {label} Duplicants ({DuplicantService.GetDuplicants(_session.Save).Count} total).");
         Refresh();
     }
 
-    private void MakeAllSuperSaiyanClick(object sender, RoutedEventArgs e)
+    private void MakeAllSuperClick(object sender, RoutedEventArgs e) => ApplyToRoster(false);
+    private void MakeAllSuperSaiyanClick(object sender, RoutedEventArgs e) => ApplyToRoster(true);
+
+    private void ApplyToRoster(bool meep) => RunSuper(() =>
     {
         if (_session.Save == null) return;
-        IReadOnlyList<GameObjectRecord> dupes = DuplicantService.GetDuplicants(_session.Save);
-        foreach (GameObjectRecord d in dupes) DuplicantService.MakeSuperSaiyanMeep(_session.Save, d, _session.Catalog, 1000);
-        _session.NotifyMutated($"Transformed all {dupes.Count} Duplicants into Super Saiyans (Meep face + Nikola hair_021)!");
+        var dupes = DuplicantService.GetDuplicants(_session.Save);
+        foreach (var d in dupes) ApplyBuild(_session.Save, d, meep);
+        _session.NotifyMutated($"Applied {(meep ? "Super Meep" : "Super")} settings to {dupes.Count} duplicants.");
         Refresh();
-    }
+    });
 
     private void HealAllClick(object sender, RoutedEventArgs e)
     {

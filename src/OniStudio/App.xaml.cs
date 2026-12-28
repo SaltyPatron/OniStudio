@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -26,7 +26,7 @@ public partial class App : Application
         try
         {
             MessageBox.Show(
-                $"Oni Studio caught an unexpected error and prevented a crash so your unsaved edits remain intact:\n\n"
+                $"Oni Studio caught an error. Review your edits before saving.\n\n"
                 + $"{e.Exception.GetType().Name}: {e.Exception.Message}\n\n"
                 + $"Full details were saved to:\n{logPath}",
                 "Oni Studio — Recovered Error",

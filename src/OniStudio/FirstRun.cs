@@ -16,6 +16,7 @@ internal static class FirstRun
     [
         @"OxygenNotIncluded_Data\Managed\Assembly-CSharp.dll",
         @"OxygenNotIncluded_Data\Managed\Assembly-CSharp-firstpass.dll",
+        @"OxygenNotIncluded_Data\resources.assets",
         @"OxygenNotIncluded_Data\sharedassets0.assets",
         @"OxygenNotIncluded_Data\sharedassets0.assets.resS",
         @"OxygenNotIncluded_Data\StreamingAssets\elements\solid.yaml",
@@ -37,7 +38,7 @@ internal static class FirstRun
         Volatile.Write(ref _done, 0);
         try
         {
-            string stampPath = Path.Combine(CacheDirectory, "stamp_v2.txt");
+            string stampPath = Path.Combine(CacheDirectory, "stamp_v6.txt");
             if (File.Exists(stampPath)) File.Delete(stampPath);
         }
         catch
@@ -64,7 +65,7 @@ internal static class FirstRun
         string directory = CacheDirectory;
         Directory.CreateDirectory(directory);
         string stamp = Stamp(install);
-        string stampPath = Path.Combine(directory, "stamp_v2.txt");
+        string stampPath = Path.Combine(directory, "stamp_v6.txt");
         string catalogPath = Path.Combine(directory, "catalog.json");
         string elementPath = Path.Combine(directory, "elements.json");
         string atlasPath = Path.Combine(directory, "terrain_atlas_v2.bin");
@@ -112,7 +113,7 @@ internal static class FirstRun
     private static string Stamp(string install)
     {
         var text = new StringBuilder();
-        text.Append("v2");
+        text.Append("v6|").Append(Path.GetFullPath(install));
         foreach (string relative in Sources)
         {
             text.Append('\n').Append(relative).Append('|');

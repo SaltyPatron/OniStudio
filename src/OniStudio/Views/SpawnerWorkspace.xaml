@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="420"/>
+            <ColumnDefinition Width="360" MinWidth="295"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -20,7 +20,12 @@
                         </DockPanel>
                         <TextBox x:Name="SearchBox" ToolTip="Filter by name, ID, state (Solid / Liquid / Gas), or category" TextChanged="SearchChanged"/>
                         <WrapPanel x:Name="FilterPills" Margin="0,8,0,0"/>
-                        <TextBlock Text="Tip: Double-click any item to spawn immediately with your current settings." FontSize="10" Foreground="{DynamicResource App.Muted}" Margin="0,4,0,0"/>
+                        <ComboBox x:Name="AllCategories" ToolTip="All categories, including the game’s resource tags" SelectionChanged="CategoryChanged"/>
+                        <DockPanel Margin="0,4,0,0">
+                            <Button DockPanel.Dock="Right" Content="Reset" Click="ResetFilters" Margin="6,0,0,0" Padding="8,3"/>
+                            <ComboBox x:Name="Facet" SelectionChanged="FacetChanged" ToolTip="Narrow the selected category"/>
+                        </DockPanel>
+                        <TextBlock Text="Double-click to spawn. Use + to queue a stack." FontSize="11" Foreground="{DynamicResource App.Muted}" Margin="0,5,0,0"/>
                     </StackPanel>
                 </Border>
 
@@ -57,7 +62,7 @@
             <StackPanel Margin="20,16">
                 <!-- Selected Item Header + Immediate Spawn Buttons -->
                 <DockPanel Margin="0,0,0,14">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
                         <Button x:Name="HeaderAddBasketBtn" Content="+ Add to Basket" Margin="0,0,8,0" Click="HeaderAddBasketClick"/>
                         <Button x:Name="HeaderSpawnBtn" Content="Spawn Now" Style="{StaticResource AccentButton}" Padding="16,6" Click="HeaderSpawnClick"/>
                     </StackPanel>
@@ -66,7 +71,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="SelectedTitle" Text="Select an Item or Material" FontSize="19" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="SelectedSubtitle" Text="Your mass, units, stacks, and destination stay locked as you browse items." Foreground="{DynamicResource App.Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="SelectedSubtitle" Text="Your mass, units, stacks, and destination stay locked as you browse items." Foreground="{DynamicResource App.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </DockPanel>
 
@@ -75,7 +80,7 @@
                 <StackPanel x:Name="DestinationHost"/>
                 <StackPanel x:Name="ThermalHost"/>
                 <StackPanel x:Name="BasketHost"/>
-                <StackPanel x:Name="LogHost"/>
+                <Expander Header="Spawn history"><StackPanel x:Name="LogHost"/></Expander>
             </StackPanel>
         </ScrollViewer>
     </Grid>

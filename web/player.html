@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob:; base-uri 'none'; form-action 'none'">
+<title>Oni Studio · Replay</title>
+<style>
+*{box-sizing:border-box}body{background:#0e131b;color:#f3f7fd;margin:0;font:15px/1.5 system-ui}
+main{max-width:1260px;margin:auto;padding:20px}header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:20px}h1 span{color:#70e1c7}
+button,label{padding:8px 14px;border:1px solid #3e5064;border-radius:7px;background:#192431;color:inherit;cursor:pointer;font:inherit}
+label{background:#70e1c7;color:#132023;font-weight:600}button:disabled{opacity:.5;cursor:default}
+label:focus-within,button:focus-visible{outline:2px solid white}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+section{aspect-ratio:16/9;display:grid;place-items:center;background:#07090c;border-radius:8px;overflow:hidden;margin:14px 0}
+section>*{grid-area:1/1}img{width:100%;height:100%;object-fit:contain;min-height:0}section:fullscreen{width:100%;height:100%;margin:0}
+p{color:#b9cadd;max-width:44ch;text-align:center;padding:18px}input[type=range]{min-width:120px;flex:1;accent-color:#70e1c7}
+output{font-variant-numeric:tabular-nums}#detail{display:block;color:#aabbd0;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Oni Studio <span>/ Replay</span></h1><label>Open capture folder<input id="folder" type="file" webkitdirectory multiple></label></header>
+<section id="screen"><p id="hint">Choose a capture folder containing frames.jsonl and the JPEG images. Playback is silent and stays on this device.</p><img hidden id="frame" alt="Recorded gameplay"></section>
+<footer>
+<button id="play" disabled>Play</button>
+<input type="range" id="seek" aria-label="Time" min="0" max="0" step="0.001" value="0" disabled>
+<output id="clock">0.0 s</output>
+<button id="full" disabled>Full screen</button>
+</footer>
+<output id="detail" role="status"></output>
+</main>
+<script id="recording" type="application/json"></script>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const folder = byId('folder'), frame = byId('frame'), play = byId('play'), seek = byId('seek');
+const detail = byId('detail'), hint = byId('hint'), full = byId('full');
+let frames = [], active = -1, job = 0, start = 0, url = '', generation = 0;
+function pause() {
+  cancelAnimationFrame(job);
+  job = 0;
+  play.textContent = 'Play';
+}
+function fail(message) {
+  pause();
+  frame.hidden = true;
+  hint.hidden = false;
+  hint.textContent = message;
+  seek.disabled = play.disabled = full.disabled = true;
+  detail.textContent = '';
+}
+function render(t) {
+  seek.value = t;
+  byId('clock').textContent = t.toFixed(1) + ' / ' + Number(seek.max).toFixed(1) + ' s';
+  let i = Math.max(0, active);
+  while (i > 0 && frames[i].elapsed > t) i--;
+  while (i + 1 < frames.length && frames[i+1].elapsed <= t) i++;
+  if (i === active) return;
+  active = i;
+  const entry = frames[i];
+  if (url) URL.revokeObjectURL(url);
+  frame.src = url = URL.createObjectURL(entry.file);
+  detail.textContent = 'World ' + entry.world + '  ·  Sim ' + entry.seconds.toFixed(2) +
+    ' s  ·  Game frame ' + entry.frame + '  ·  Capture ' + (i+1) + ' of ' + frames.length;
+}
+function tick(now) {
+  const t = Math.min(+seek.max, Math.max(0,(now - start) / 1000));
+  render(t);
+  if (t >= +seek.max) pause();
+  else job = requestAnimationFrame(tick);
+}
+play.onclick = () => {
+  if (job) return pause();
+  if (+seek.value >= +seek.max) render(0);
+  play.textContent = 'Pause';
+  start = performance.now() - +seek.value * 1000;
+  job = requestAnimationFrame(tick);
+};
+seek.oninput = () => { pause(); render(+seek.value); };
+full.onclick = () => byId('screen').requestFullscreen().catch(e => detail.textContent = e.message);
+frame.onerror = () => fail('Could not decode the selected frame.');
+async function loadCapture(files) {
+  pause();
+  const token = ++generation;
+  try {
+    const manifests = files.filter(f => f.name === 'frames.jsonl');
+    if (manifests.length !== 1) throw Error('Choose a single capture folder.');
+    const manifest = manifests[0];
+    const base = manifest.webkitRelativePath.slice(0,-manifest.name.length);
+    const index = new Map(files.map(f => [f.webkitRelativePath || f.name, f]));
+    const source = await manifest.text();
+    if (generation !== token) return;
+    let prev = -1;
+    frames = source.trim().split(/\r?\n/).filter(Boolean).map(line => {
+      const row = JSON.parse(line);
+      if (!/^\d+\.jpg$/.test(row.name) || !index.has(base + row.name) ||
+          ![row.seconds,row.frame,row.world,row.elapsed].every(Number.isFinite) || row.elapsed < 0 || row.elapsed < prev)
+        throw Error('Missing image or invalid timestamps. Select a completed recording.');
+      prev = row.elapsed;
+      return {...row, file:index.get(base + row.name)};
+    });
+    if (!frames.length) throw Error('The capture contains no frames.');
+    active = -1;
+    seek.max = frames.at(-1).elapsed;
+    seek.disabled = play.disabled = frames.length < 2;
+    full.disabled = frame.hidden = false;
+    hint.hidden = true;
+    render(0);
+  } catch(e) { fail(e.message); }
+}
+folder.onchange = () => loadCapture(Array.from(folder.files));
+const embedded = byId('recording');
+if (embedded.textContent.trim()) {
+  try {
+    const data = JSON.parse(embedded.textContent);
+    embedded.remove();
+    const files = [new File([data.manifest], 'frames.jsonl')];
+    for (const [name, jpeg] of Object.entries(data.frames)) {
+      const bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0));
+      files.push(new File([bytes], name, {type:'image/jpeg'}));
+    }
+    loadCapture(files);
+  } catch (e) { fail('Invalid embedded capture. ' + e.message); }
+}
+</script>
+</body>
+</html>

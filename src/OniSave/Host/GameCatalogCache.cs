@@ -4,7 +4,7 @@ namespace OniSave.Host;
 
 public sealed partial class GameCatalog
 {
-    private const int CacheVersion = 8;
+    private const int CacheVersion = 21;
 
     private static readonly JsonSerializerOptions CacheOptions = new()
     {
@@ -85,7 +85,7 @@ public sealed partial class GameCatalog
             Effects = Effects.ToList(),
             Geysers = Geysers.ToList(),
             Techs = Techs.ToList(),
-            Prefabs = Prefabs.Select(p => new PrefabFile { Id = p.Id, Category = p.Category, AnimName = p.AnimName }).ToList(),
+            Prefabs = Prefabs.ToList(),
             Clothing = ClothingItems.Select(c => new ClothingFile { Id = c.Id, AnimFile = c.AnimFile, OutfitType = c.OutfitType, Category = c.Category }).ToList(),
             GeyserSpecs = GeyserSpecs.Select(g => new GeyserSpecFile
             {
@@ -105,6 +105,9 @@ public sealed partial class GameCatalog
                 MaxYearPercent = g.MaxYearPercent,
             }).ToList(),
             BionicBoosters = BionicBoosters.ToList(),
+            ResourceCategories = new(ResourceCategories),
+            EffectModifiers = EffectModifiers.ToList(),
+            BuildingSizes = new(BuildingSizes),
             PrefabAnims = _prefabAnims.Select(pair => new LabelFile { Key = pair.Key, Value = pair.Value }).ToList(),
             Machines = Machines.Select(machine => new MachineFile
             {
@@ -273,7 +276,7 @@ public sealed partial class GameCatalog
                 file.Effects ?? [],
                 file.Geysers ?? [],
                 file.Techs ?? [],
-                (file.Prefabs ?? []).Select(p => new PrefabInfo(p.Id, p.Category, p.AnimName)).ToList(),
+                file.Prefabs ?? [],
                 (file.Machines ?? []).Select(machine => new MachineInfo(machine.TypeName, machine.Label, machine.States ?? [])).ToList(),
                 enums,
                 shortEnums,
@@ -284,7 +287,7 @@ public sealed partial class GameCatalog
                 clothing,
                 prefabAnims,
                 geyserSpecs,
-                file.BionicBoosters ?? []);
+                file.BionicBoosters ?? [], file.ResourceCategories, file.EffectModifiers, file.BuildingSizes);
         }
         catch (Exception)
         {
@@ -311,9 +314,12 @@ public sealed partial class GameCatalog
         public List<string>? Effects { get; set; }
         public List<string>? Geysers { get; set; }
         public List<string>? Techs { get; set; }
-        public List<PrefabFile>? Prefabs { get; set; }
+        public List<PrefabInfo>? Prefabs { get; set; }
         public List<ClothingFile>? Clothing { get; set; }
         public List<GeyserSpecFile>? GeyserSpecs { get; set; }
+        public Dictionary<string, BuildingSize>? BuildingSizes { get; set; }
+        public List<EffectModifier>? EffectModifiers { get; set; }
+        public Dictionary<string, string>? ResourceCategories { get; set; }
         public List<string>? BionicBoosters { get; set; }
         public List<LabelFile>? PrefabAnims { get; set; }
         public List<MachineFile>? Machines { get; set; }
@@ -387,13 +393,6 @@ public sealed partial class GameCatalog
         public float MaxYearLength { get; set; }
         public float MinYearPercent { get; set; }
         public float MaxYearPercent { get; set; }
-    }
-
-    private sealed class PrefabFile
-    {
-        public string Id { get; set; } = "";
-        public string Category { get; set; } = "";
-        public string? AnimName { get; set; }
     }
 
     private sealed class TraitFile

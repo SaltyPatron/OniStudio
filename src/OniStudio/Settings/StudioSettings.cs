@@ -108,40 +108,4 @@ public sealed class StudioSettings
         return GameAssemblies.FindInstall();
     }
 
-    /// <summary>
-    /// Creates a timestamped safety copy of <paramref name="existingSavePath"/> under <c>%LocalAppData%\OniStudio\backups</c>
-    /// and prunes old backups beyond <see cref="MaxBackups"/>.
-    /// </summary>
-    public static string? CreateAutoBackup(string existingSavePath)
-    {
-        if (!Current.AutoBackupOnSave || !File.Exists(existingSavePath))
-        {
-            return null;
-        }
-
-        try
-        {
-            Directory.CreateDirectory(BackupsDirectory);
-            string stem = Path.GetFileNameWithoutExtension(existingSavePath);
-            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            string dest = Path.Combine(BackupsDirectory, $"{stem}_{stamp}.sav");
-            File.Copy(existingSavePath, dest, overwrite: true);
-
-            // Prune oldest backups beyond MaxBackups
-            List<FileInfo> files = new DirectoryInfo(BackupsDirectory)
-                .EnumerateFiles("*.sav")
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .ToList();
-            for (int i = Current.MaxBackups; i < files.Count; i++)
-            {
-                try { files[i].Delete(); } catch { }
-            }
-
-            return dest;
-        }
-        catch
-        {
-            return null;
-        }
-    }
 }

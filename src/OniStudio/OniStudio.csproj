@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\OniSave\OniSave.csproj" />
@@ -11,12 +11,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\OniStudio.ico</ApplicationIcon>
-    <Version>1.0.2</Version>
-    <AssemblyVersion>1.0.2.0</AssemblyVersion>
-    <FileVersion>1.0.2.0</FileVersion>
+    <Version>1.1.0-preview</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <Product>Oni Studio</Product>
     <Company>Hartonomous</Company>
-    <Description>Modern, zero-copy Oxygen Not Included save editor with live game metadata harvesting, HD map editor, and phase-stable material spawner.</Description>
+    <Description>Windows save editor and colony planner for Oxygen Not Included. Reads metadata from the local game installation.</Description>
   </PropertyGroup>
 
   <ItemGroup>

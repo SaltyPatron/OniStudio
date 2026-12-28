@@ -51,6 +51,7 @@ public partial class RawInspectorWorkspace : UserControl
         bool Match(string s) => q.Length == 0 || s.Contains(q, StringComparison.OrdinalIgnoreCase);
 
         var colonyNode = new TreeViewItem { Header = "Colony Sections", IsExpanded = true };
+        if (Match("Templates")) colonyNode.Items.Add(new TreeViewItem { Header = "Templates · save and installed game", Tag = save.Templates });
         if (Match("Header JSON")) colonyNode.Items.Add(new TreeViewItem { Header = "Header JSON", Tag = new HeaderSentinel() });
         if (Match("World Root")) colonyNode.Items.Add(new TreeViewItem { Header = "World Root (SaveFileRoot)", Tag = save.Body.Root });
         if (Match("Settings")) colonyNode.Items.Add(new TreeViewItem { Header = "Settings (GameSettings)", Tag = save.Body.Settings });
@@ -163,6 +164,9 @@ public partial class RawInspectorWorkspace : UserControl
         object current = _navStack[^1].Target;
         switch (current)
         {
+            case TemplateDirectory directory:
+                RenderTemplates(directory);
+                break;
             case HeaderSentinel:
                 TitleBlock.Text = "Header JSON";
                 RenderHeader(_session.Save);
@@ -293,12 +297,7 @@ public partial class RawInspectorWorkspace : UserControl
             var addBtn = new Button { Content = "+ Add Blank Item", Padding = new Thickness(8, 2, 8, 2), FontSize = 11 };
             addBtn.Click += (_, _) =>
             {
-                if (ValueBlank.TryCreate(seq.ItemType, _session.Save.Templates, out KValue blank))
-                {
-                    seq.Items.Add(blank);
-                    _session.MarkDirty();
-                    RenderTop();
-                }
+                AddBlank(values => seq.Items.Add(values[0]), seq.ItemType);
             };
             headerBar.Children.Add(addBtn);
         }
@@ -334,13 +333,7 @@ public partial class RawInspectorWorkspace : UserControl
             var addBtn = new Button { Content = "+ Add Entry", Padding = new Thickness(8, 2, 8, 2), FontSize = 11 };
             addBtn.Click += (_, _) =>
             {
-                if (ValueBlank.TryCreate(map.KeyType, _session.Save.Templates, out KValue k)
-                    && ValueBlank.TryCreate(map.ValueType, _session.Save.Templates, out KValue v))
-                {
-                    map.Entries.Add(new KPair { Key = k, Value = v });
-                    _session.MarkDirty();
-                    RenderTop();
-                }
+                AddBlank(values => map.Entries.Add(new KPair { Key = values[0], Value = values[1] }), map.KeyType, map.ValueType);
             };
             headerBar.Children.Add(addBtn);
         }

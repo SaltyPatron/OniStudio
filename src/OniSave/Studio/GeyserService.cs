@@ -63,17 +63,24 @@ public static class GeyserService
             return false;
         }
 
-        static float Lerp(float a, float b, float t) => a + (b - a) * Math.Clamp(t, 0f, 1f);
+        // GeyserInstanceConfiguration.Resample maps the uniform roll through a truncated logit.
+        static float Resample(float a, float b, float t)
+        {
+            const float edge = 0.002472623f;
+            float p = Math.Clamp(t, 0, 1) * (1 - 2 * edge) + edge;
+            return (6 - MathF.Log(1 / p - 1)) / 12 * (b - a) + a;
+        }
 
-        float scaledRate = Lerp(spec.MinRatePerCycle, spec.MaxRatePerCycle, g.RateRoll);
-        float iterLen = Lerp(spec.MinIterationLength, spec.MaxIterationLength, g.IterationLengthRoll);
-        float iterPct = Math.Max(0.01f, Lerp(spec.MinIterationPercent, spec.MaxIterationPercent, g.IterationPercentRoll));
-        float yearLen = Lerp(spec.MinYearLength, spec.MaxYearLength, g.YearLengthRoll);
-        float yearPct = Math.Clamp(Lerp(spec.MinYearPercent, spec.MaxYearPercent, g.YearPercentRoll), 0.01f, 1f);
+        float scaledRate = Resample(spec.MinRatePerCycle, spec.MaxRatePerCycle, g.RateRoll);
+        float iterLen = Resample(spec.MinIterationLength, spec.MaxIterationLength, g.IterationLengthRoll);
+        float iterPct = Math.Max(float.Epsilon, Resample(spec.MinIterationPercent, spec.MaxIterationPercent, g.IterationPercentRoll));
+        float yearLen = Resample(spec.MinYearLength, spec.MaxYearLength, g.YearLengthRoll);
+        float yearPct = Math.Clamp(Resample(spec.MinYearPercent, spec.MaxYearPercent, g.YearPercentRoll), 0.01f, 1f);
 
-        float eruptRate = scaledRate / iterPct;
-        float avgGramsPerSec = scaledRate * yearPct;
-        float avgKgPerCycle = avgGramsPerSec * 0.6f;
+        // Klei stores kilograms per active cycle. A cycle lasts 600 seconds.
+        float eruptRate = scaledRate / (600f / iterLen) / (iterLen * iterPct) * 1000f;
+        float avgKgPerCycle = scaledRate * yearPct;
+        float avgGramsPerSec = avgKgPerCycle * 1000f / 600f;
         float activeCycles = (yearLen * yearPct) / 600f;
         float dormantCycles = (yearLen * (1f - yearPct)) / 600f;
         string elemName = spec.ElementHash != 0 ? elements.NameOf(spec.ElementHash) : "Unknown";

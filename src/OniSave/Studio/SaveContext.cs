@@ -75,7 +75,7 @@ public static class SaveContext
             return allocated;
         }
 
-        return 99999;
+        throw new SaveFormatException("Cannot allocate an object without nextUniqueID.");
     }
 
     /// <summary>

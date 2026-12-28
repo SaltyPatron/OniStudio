@@ -11,7 +11,11 @@ public readonly record struct KAnimFrame(
     float U0,
     float V0,
     float U1,
-    float V1);
+    float V1)
+{
+    public int SourceFrame { get; init; }
+    public int Duration { get; init; }
+}
 
 public sealed class KAnimSymbol
 {
@@ -63,8 +67,8 @@ public sealed class KAnimBuild
                 int frameCount = reader.ReadInt32();
                 for (int f = 0; f < frameCount; f++)
                 {
-                    reader.ReadInt32(); // sourceFrameNum
-                    reader.ReadInt32(); // duration
+                    int sourceFrame = reader.ReadInt32();
+                    int duration = reader.ReadInt32();
                     int imageIdx = reader.ReadInt32();
                     float bx = reader.ReadSingle();
                     float by = reader.ReadSingle();
@@ -74,7 +78,8 @@ public sealed class KAnimBuild
                     float v0 = reader.ReadSingle();
                     float u1 = reader.ReadSingle();
                     float v1 = reader.ReadSingle();
-                    symbol.Frames.Add(new KAnimFrame(imageIdx, bx, by, bw, bh, u0, v0, u1, v1));
+                    symbol.Frames.Add(new KAnimFrame(imageIdx, bx, by, bw, bh, u0, v0, u1, v1)
+                    { SourceFrame = sourceFrame, Duration = duration });
                 }
 
                 parsed.Symbols.Add(symbol);

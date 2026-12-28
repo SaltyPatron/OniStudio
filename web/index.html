@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Oni Studio — Native Save Editor &amp; Blueprint Studio for Oxygen Not Included</title>
-  <meta name="description" content="Fast, zero-copy native Windows desktop save editor, real-sprite map workbench, and iconic contraption blueprint studio for Oxygen Not Included (Base + Spaced Out! + Frosty + Bionic).">
+  <title>Oni Studio — Save editor, live mod and MCP server for Oxygen Not Included</title>
+  <meta name="description" content="Edit a local Oxygen Not Included save, control the running game or connect an AI client. Three Windows tools built around your installed game.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,11 +15,12 @@
         <span>Oni Studio</span>
       </div>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#features">Features</a>
-        <a href="#blueprints">19 Blueprints</a>
-        <a href="#compare">vs. Duplicity</a>
-        <a href="#install">Download &amp; Verify</a>
-        <a href="#faq">Zero-Copy FAQ</a>
+        <a href="#tools">Tools</a>
+        <a href="#features">Editor</a>
+        <a href="#blueprints">Blueprints</a>
+        <a href="#install">Download</a>
+        <a href="player.html">Replay</a>
+        <a href="#faq">FAQ</a>
       </nav>
     </div>
   </header>
@@ -27,53 +28,75 @@
   <main>
     <section class="hero" style="border-top: none;">
       <div class="wrap">
-        <div class="badge">Open-Source MIT &bull; Native .NET 10 WPF &bull; Zero Copyrighted Assets</div>
-        <h1>The Save Editor &amp; Blueprint Studio Oxygen Not Included Deserves</h1>
+        <div class="badge">Open source &bull; Windows x64 &bull; Uses your installed game</div>
+        <h1>Build your Oxygen Not Included colony your way</h1>
         <p class="lead">
-          Open 50&nbsp;MB late-game colonies in milliseconds. Paint terrain with real in-game textures,
-          stamp 19 pre-primed contraptions like a Full Rodriguez or 1&nbsp;g/s Powerless Filter,
-          customize Duplicants &amp; Bionic Boosters, and never corrupt a single byte.
+          Plan floors from the neutronium boundary, move the Printing Pod or stock the pantry.
+          Connect a local AI client to play the colony and record what happens.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="https://github.com/SaltyPatron/OniStudio/releases/latest" target="_blank" rel="noopener">Download Windows x64 Portable</a>
-          <a class="btn" href="#blueprints">Explore 19 Built-In Contraptions</a>
+          <a class="btn btn-primary" href="#tools">Choose your tools</a>
+          <a class="btn" href="https://github.com/SaltyPatron/OniStudio/releases" target="_blank" rel="noopener">View releases</a>
           <a class="btn" href="https://github.com/SaltyPatron/OniStudio" target="_blank" rel="noopener">View Source on GitHub</a>
         </div>
         <div class="meta-strip">
-          <span>Supports Base Game + Spaced Out! + Frosty Planet + Bionic Booster</span>
-          <span>&bull;</span>
-          <span>100% Offline &bull; Automatic Timestamped Backups</span>
-          <span>&bull;</span>
-          <span>Validates Against Klei's Own Save Schema</span>
+          <span>Features depend on your game build, DLC and save</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="tools">
+      <div class="wrap">
+        <h2>Which tools do you need?</h2>
+        <p class="section-sub">The editor works on its own. For live AI play, use the mod and the MCP server together. The LiveTools bundle includes both.</p>
+        <div class="grid-3">
+          <article class="card">
+            <span class="pill">Save editor</span>
+            <h3>Oni Studio</h3>
+            <p>Edit terrain, duplicants and supplies offline. Review changes and save a separate copy to load in ONI.</p>
+            <a href="#install">Get the portable editor</a>
+          </article>
+          <article class="card">
+            <span class="pill">In-game mod</span>
+            <h3>Oni Studio Live</h3>
+            <p>Run orders, watch for trouble and record gameplay inside ONI. Press Ctrl+F8 to connect a local client.</p>
+            <a href="https://github.com/SaltyPatron/OniStudio/tree/main/src/OniStudio.LiveMod">Set up the mod</a>
+          </article>
+          <article class="card">
+            <span class="pill">AI integration</span>
+            <h3>Oni Studio MCP</h3>
+            <p>Give an AI client access to item definitions or a save snapshot. Add the connected mod to play the running colony.</p>
+            <a href="https://github.com/SaltyPatron/OniStudio/tree/main/src/OniStudio.Mcp">Configure the MCP server</a>
+          </article>
         </div>
       </div>
     </section>
 
     <section id="features">
       <div class="wrap">
-        <h2>Built for Real ONI Engineers</h2>
+        <h2>Inside the editor</h2>
         <p class="section-sub">
-          Every editor workspace reads live metadata, sprites, elements, thermal phase curves, and outfits directly from your local Oxygen Not Included installation.
+          Features shown here describe the source build. Check the release notes for your downloaded version.
         </p>
         <div class="grid-3">
           <article class="card">
             <span class="pill">Map Workbench</span>
-            <h3>12 Pro CAD Map Power-Tools</h3>
-            <p>Pick, Paint, Shift-snap Line, Room Shell with live 64/96/120-tile ONI room-cap HUD, Box, Flood Fill, Excavate, Thermal-only brush, Mass-only brush, Multi-Layer Copy, Stamp, and Replace &mdash; plus toggleable 4-tile story guides.</p>
+            <h3>Floor and shaft guides</h3>
+            <p>Plan four high rooms with one floor per level. Center a group in a room, step up a level or nudge one tile at a time. Guides leave terrain untouched.</p>
           </article>
           <article class="card">
             <span class="pill">Blueprint Studio</span>
-            <h3>19 Parameterized Contraptions</h3>
+            <h3>Editable blueprints</h3>
             <p>Swap Early / Mid / Endgame tiers (Gold+Oil, Steel+Petroleum, Thermium+Super Coolant) on the fly, Flip H/V with live translucent ghost preview, pre-prime 1&nbsp;g/s conduit loops, and save/share <code>.onibp.json</code> files.</p>
           </article>
           <article class="card">
-            <span class="pill">Thermal Physics</span>
-            <h3>Phase-Safe Item Spawner</h3>
-            <p>Parses all 209 element phase curves directly from ONI's YAML data so spawned liquids, gases, and solids default to a safe non-flashing temperature. Your units, stack size, count, and target stay pinned as you browse.</p>
+            <span class="pill">Inventory</span>
+            <h3>Items and recipes</h3>
+            <p>Filter by Food, Ingredients or Medical Supplies. Inspect recipe alternatives, portions and calories. Mass and item counts are remembered separately.</p>
           </article>
           <article class="card">
             <span class="pill">Duplicants &amp; Bionics</span>
-            <h3>572 Outfits, Portraits &amp; Boosters</h3>
+            <h3>Skills, effects and appearance</h3>
             <p>Renders live Duplicant portraits straight from your game's KAnim atlases. Edit skills, traits, attributes, vitals, full blueprint wardrobe, and Bionic Duplicant booster slots with live filter-as-you-type search.</p>
           </article>
           <article class="card">
@@ -84,7 +107,7 @@
           <article class="card">
             <span class="pill">Safety First</span>
             <h3>Visual Diff, Raw Tree &amp; Backups</h3>
-            <p>Preview unsaved changes against disk before writing, inspect or edit any raw Klei component/sequence/dictionary, and rely on automatic timestamped backups in <code>%LocalAppData%\OniStudio\backups</code>.</p>
+            <p>Review unsaved edits against disk, browse raw components and enable timestamped backups before replacing a save.</p>
           </article>
         </div>
       </div>
@@ -92,9 +115,9 @@
 
     <section id="blueprints">
       <div class="wrap">
-        <h2>19 Built-In Iconic ONI Contraptions</h2>
+        <h2>Experimental blueprints</h2>
         <p class="section-sub">
-          Filter the built-in library below. Every blueprint supports live Metal, Insulation, Fluid/Coolant, Target Gas, and Target Liquid substitution plus H/V flipping and custom <code>.onibp.json</code> export.
+          Browse designs, change materials in the editor and test in a spare colony. Performance under simulation is unverified.
         </p>
         <div class="bp-toolbar">
           <input id="bpFilter" class="bp-search" type="search" placeholder="Search blueprints (e.g. Rodriguez, powerless, liquifier, ranch, chlorine)..." aria-label="Filter blueprints">
@@ -103,74 +126,17 @@
       </div>
     </section>
 
-    <section id="compare">
-      <div class="wrap">
-        <h2>How Oni Studio Compares to Duplicity</h2>
-        <p class="section-sub">
-          Duplicity served the ONI community well for years, but modern DLCs, multi-asteroid saves, and large late-game bases demand native desktop tooling.
-        </p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Capability</th>
-                <th>Oni Studio</th>
-                <th>Duplicity (Web)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Runtime &amp; Large Save Speed (50&nbsp;MB+)</td>
-                <td class="yes">Native .NET 10 Desktop (&lt; 0.4s load)</td>
-                <td class="no">Browser JS memory ceiling / slow re-pack</td>
-              </tr>
-              <tr>
-                <td>Spaced Out!, Frosty Planet &amp; Bionic Booster DLC</td>
-                <td class="yes">Full native support (dynamic local game catalog)</td>
-                <td class="no">Outdated hardcoded item/trait lists</td>
-              </tr>
-              <tr>
-                <td>Visual Map Editor with Real ONI Textures &amp; Sprites</td>
-                <td class="yes">12 tools, 4-tile grid, overlays, live room HUD</td>
-                <td class="no">No map editor</td>
-              </tr>
-              <tr>
-                <td>Multi-Layer Contraption Blueprints &amp; 1&nbsp;g/s Priming</td>
-                <td class="yes">19 built-in + custom .onibp.json capture/stamp</td>
-                <td class="no">Not supported</td>
-              </tr>
-              <tr>
-                <td>Duplicant Live Portraits &amp; 572 Blueprint Outfits</td>
-                <td class="yes">Rendered live from your local KAnim atlases</td>
-                <td class="no">Static icons / partial traits only</td>
-              </tr>
-              <tr>
-                <td>Phase-Safe Thermal Spawner &amp; Resource/Conduit Audit</td>
-                <td class="yes">All 209 YAML phase curves + conduit flushing</td>
-                <td class="no">Manual raw JSON editing</td>
-              </tr>
-              <tr>
-                <td>Automatic Backups &amp; Visual Save Diff</td>
-                <td class="yes">Built-in pre-save backups + diff vs. disk</td>
-                <td class="no">Manual file download</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
     <section id="install">
       <div class="wrap">
-        <h2>Download &amp; Verify</h2>
+        <h2>Download and verify the editor</h2>
         <p class="section-sub">
           Single-file self-contained Windows x64 portable executable &mdash; no installer, no .NET runtime download required, no telemetry.
         </p>
         <div class="grid-3">
           <div class="card">
             <h3>1. Download Release</h3>
-            <p style="margin-bottom: 14px;">Grab the latest signed-hash portable ZIP from <a href="https://github.com/SaltyPatron/OniStudio/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>:</p>
-            <p><code>OniStudio-v1.0.2-win-x64-portable.zip</code></p>
+            <p style="margin-bottom: 14px;">Grab the latest portable ZIP from <a href="https://github.com/SaltyPatron/OniStudio/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>:</p>
+            <p><code>OniStudio-v…-win-x64-portable.zip</code></p>
             <p style="margin-top: 10px;">Unzip anywhere and double-click <code>OniStudio.exe</code>. It automatically detects your Steam/Epic ONI install and saves folder.</p>
           </div>
           <div class="card">
@@ -191,19 +157,19 @@ dotnet publish src\OniStudio\OniStudio.csproj `
 
     <section id="faq">
       <div class="wrap">
-        <h2>Zero-Copy Architecture &amp; Safety FAQ</h2>
+        <h2>Local data and backups</h2>
         <div class="grid-3">
           <div class="card">
             <h3>Does Oni Studio redistribute Klei game assets?</h3>
-            <p>No. The repository and release binary contain zero copyrighted textures, sprites, strings, or hardcoded game lists. At first launch, Oni Studio reads your own local ONI installation and caches an index under <code>%LocalAppData%\OniStudio\install</code>.</p>
+            <p>The editor uses your installed game assemblies, data and textures. Keep local caches and saves private.</p>
           </div>
           <div class="card">
             <h3>Will stamping blueprints break my save?</h3>
-            <p>Every building and conduit packet is validated against the save's own template directory (<code>save.Templates</code>) and tested round-trip through Klei's real save reader. Even so, Oni Studio automatically backs up your save before every write.</p>
+            <p>Blueprints can leave unsupported or overlapping buildings. Always work on a copy. Reading back a file cannot prove it will simulate correctly.</p>
           </div>
           <div class="card">
             <h3>Why are binary downloads hosted on GitHub Releases?</h3>
-            <p>Hosting the portable <code>.zip</code> and <code>SHA256SUMS.txt</code> on GitHub Releases provides verifiable build provenance from public CI workflows, instant global CDN downloads, and full release history.</p>
+            <p>GitHub Releases keeps downloads, checksums and version notes together. A checksum alone cannot verify who built the executable.</p>
           </div>
         </div>
       </div>
@@ -219,7 +185,8 @@ dotnet publish src\OniStudio\OniStudio.csproj `
 
   <script>
     const BLUEPRINTS = [
-      { name: "Powerless Gas Filter (1 g/s Loop)", cat: "Powerless Filters", size: "7x5", desc: "Zero-watt mechanical gas filter pre-primed with 1 g/s Target Gas packets so it separates gases on tick 1." },
+      { name: "Two-stage volcano heat tap", cat: "Power & Industry", size: "9x13", desc: "Experimental steam buffer with two thermal switches. Bring your own heat spike, load and cooling." },
+      { name: "Powerless Gas Filter (1 g/s Loop)", cat: "Powerless Filters", size: "7x5", desc: "Zero-watt mechanical gas filter pre-primed with 1 g/s Target Gas packets for testing." },
       { name: "Powerless Liquid Filter (1 g/s Loop)", cat: "Powerless Filters", size: "7x5", desc: "Zero-watt mechanical liquid filter pre-primed with 1 g/s Target Liquid packets." },
       { name: "Vacuum-Sealed Double Liquid Lock", cat: "Locks & Storage", size: "9x5", desc: "Dual bead liquid locks separated by a true vacuum chamber for 0 W/K heat transfer." },
       { name: "Infinite Gas Storage (Submerged Vent)", cat: "Locks & Storage", size: "7x6", desc: "200 g liquid film over a Gas Vent plus internal Gas Pump and Atmo Sensor." },
@@ -227,13 +194,13 @@ dotnet publish src\OniStudio\OniStudio.csproj `
       { name: "Chlorine Germ-Kill Room", cat: "Locks & Storage", size: "12x6", desc: "Three serial Liquid Reservoirs in 2 kg Chlorine Gas to wipe out Food Poisoning & Slimelung." },
       { name: "Full Rodriguez SPOM (3 kg/s O2)", cat: "Oxygen & Life Support", size: "25x13", desc: "4 Electrolyzers, 6 O2 Pumps, 1 H2 Pump, 2 H2 Generators, pre-primed H2 hood + O2 floor, 450g/750g sensors." },
       { name: "Half Rodriguez SPOM (1.5 kg/s O2)", cat: "Oxygen & Life Support", size: "15x13", desc: "Compact 2-Electrolyzer, 3 O2 Pump SPOM supporting 15 duplicants with surplus Hydrogen." },
-      { name: "Submerged Hydra SPOM (Dual Vault)", cat: "Oxygen & Life Support", size: "15x10", desc: "2 Electrolyzers in layered Brine + Water splitting H2 and O2 into infinite vaults at 100% uptime." },
+      { name: "Submerged Hydra SPOM (Dual Vault)", cat: "Oxygen & Life Support", size: "15x10", desc: "2 Electrolyzers in layered Brine + Water splitting H2 and O2 into separate storage chambers." },
       { name: "Closed-Loop Washroom (+2 Morale)", cat: "Oxygen & Life Support", size: "18x6", desc: "Exact 64-tile room with 4 Lavatories, 4 Sinks, and overflow-bridged clean/dirty water loop." },
       { name: "AT/ST Standard Cooling Loop", cat: "Cryo & Cooling", size: "11x11", desc: "Aquatuner in 135 C Steam beneath a Steam Turbine with Pipe Thermo Sensor, bypass bridge, and primed coolant." },
       { name: "LOX + LH2 Rocket Fuel Liquifier", cat: "Cryo & Cooling", size: "19x13", desc: "Dual cryogenic chambers (-195 C LOX & -256 C LH2) cooled by twin Super Coolant Aquatuners & Steam Turbine." },
-      { name: "Double Turbine Metal Refinery Sauna", cat: "Cryo & Cooling", size: "15x12", desc: "Metal Refinery dumping radiant coolant heat into a 150 C Steam box beneath 2 Steam Turbines." },
+      { name: "Double Turbine Metal Refinery Sauna", cat: "Cryo & Cooling", size: "15x14", desc: "Metal Refinery dumping radiant coolant heat into a 150 C Steam box beneath 2 Steam Turbines." },
       { name: "Geothermal Steam Power Injector", cat: "Power & Industry", size: "9x12", desc: "Automated Pressure Door magma thermal switch holding 195 C Steam for max 850 W turbine efficiency." },
-      { name: "Petroleum Boiler Core (Counterflow)", cat: "Power & Industry", size: "16x11", desc: "Vacuum-sealed 4-tier radiant counterflow exchanger with automated heat injector for 100% oil-to-petroleum." },
+      { name: "Petroleum Boiler Core (Counterflow)", cat: "Power & Industry", size: "16x11", desc: "Vacuum-sealed 4-tier radiant counterflow exchanger with automated heat injector for testing oil conversion." },
       { name: "Power Spine Transformer Bank", cat: "Power & Industry", size: "9x7", desc: "Heavy-Watt spine feeding 2 Large Power Transformers and a Smart Battery into clean 2 kW branches." },
       { name: "Compact 96-Tile Auto-Ranch", cat: "Rooms & Ranching", size: "26x6", desc: "96-tile Stable with 4-tile confined pen, Grooming Station, Drop-Off, Auto-Sweeper, and Conveyor Loader." },
       { name: "Standard 64-Tile Room Shell (16x4)", cat: "Rooms & Ranching", size: "18x6", desc: "Exact 64-tile interior (Barracks / Washroom / Mess Hall) insulated shell filled with 2 kg O2 @ 21 C." },

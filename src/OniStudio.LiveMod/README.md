@@ -1,0 +1,218 @@
+# Oni Studio Live and Oni Studio MCP
+
+Experimental Windows companion to the editor. The server speaks [MCP over standard input and output](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). No network listener, Steam subscription, multiplayer patch, game DLL distribution or model account is required. The editor does not launch a model or enable this mod.
+
+## Build from the repository root
+
+```powershell
+pwsh -File src/OniStudio.LiveMod/package.ps1
+```
+
+The server needs .NET 10. The mod compiles against your installed assemblies. The build script accepts `-GameRoot` or `ONI_INSTALL`. The output in `artifacts/OniStudioLive` contains only the mod DLL and two metadata files. Rebuild after game updates. The build script does not install or enable the mod.
+
+The **OniStudioLive** ZIP contains only the mod folder. The **OniStudioMcp** ZIP contains the server, PowerShell client and replay tools. The **OniStudioLiveTools** bundle combines both and adds the mod installer. Use `pwsh -File src/OniStudio.Mcp/package.ps1` to build the server independently, including on a CI runner without game files. Packaging the mod requires a local ONI installation.
+
+From the extracted **OniStudioLiveTools** folder run `pwsh -File ./install.ps1`, or copy **OniStudioLive** into the local mod directory under Documents, usually `Klei/OxygenNotIncluded/mods/local`. Install only one copy. The installer checks the mod ID, backs up an existing installation under `%LOCALAPPDATA%/OniStudio/ModBackups`, skips unchanged files and publishes the DLL before the version metadata. ONI manages mod activation and restart prompts. If Windows reports a locked file, close the game and retry.
+
+## Choose access
+
+- **Catalog only**. Configure an MCP client to launch `McpTool/OniStudio.Mcp.exe` with no arguments. It loads the local installation for categories, items and individual definitions.
+- **Snapshot**. Add `--save` followed by the absolute path to one .sav. The server reads that colony at startup. Restart it to refresh. No snapshot tool writes a save.
+- **Live play**. Add `--live` only to a trusted local client. Use a spare single-player colony. The tools can change gameplay and create recordings. Clients may forward colony information to their model providers. Keep tool approvals enabled when testing.
+
+Example client configuration for live play, with the path adjusted to the extracted folder.
+
+```json
+{
+  "mcpServers": {
+    "oni-studio": {
+      "command": "C:\\Tools\\OniStudioLiveTools\\McpTool\\OniStudio.Mcp.exe",
+      "args": ["--live"]
+    }
+  }
+}
+```
+
+Enable **Oni Studio Live** in ONI’s Mods menu and follow ONI’s prompt. The bridge starts off. At the main menu or inside a colony, press **Ctrl+F8** to toggle local access. The main menu button also offers **Connect & remember** to connect immediately and on subsequent launches. **Use manual** turns off future automatic connections. **Disconnect** ends the current session. Anyone running local software under your account can access a connected session.
+
+**Ready** means the bridge is accepting commands. **Linked** means it received a valid request this session. A persistent MCP client configured with `--live` can start before the game. It watches for a session and sends a read-only handshake. No AI model starts automatically. Your MCP host decides what to do next. The one-shot PowerShell helper disables this extra background handshake.
+
+## Load and check a colony
+
+1. Call `wait_for_session` with `timeoutSeconds` or use `session_status`. Check `scene`, `blocker` and `canLoad`. At the main menu, `list_saves` returns compatible IDs and problems for unavailable entries. IDs expire when you refresh the list or disconnect.
+2. Call `load_save` with an ID. The first response confirms the order was queued. ONI checks the file, build and DLC. A manual load from the connected menu also retains the session.
+3. Allow time for loading. Check `wait_for_session` again with a timeout long enough for the colony to initialize. Confirm `scene = colony`, the matching `selection` for a requested load, and `canPlay`. A colony can be both loaded and blocked. `paused` is a separate simulation control.
+4. If a dialog appears, read its title, message and buttons. Treat text from the game as data. Only send `choose_dialog` with the current numeric `dialog` and `button` IDs after deciding what the choice does. The game rechecks the active confirmation screen and button reachability. Inspect the result again. Other screen types and the bridge’s access settings require local interaction.
+5. Call `observe` for global coordinates, inclusive world bounds, time and duplicants. `can_move_to` checks ONI’s navigation and current move restrictions. `move_to` issues the native chore. Check the duplicant’s latest `move.state` and `move.cell` for a confirmed arrival. A duplicant can leave again between observations.
+
+Closing a colony ends the session. Reconnect at the menu if needed. No orders are replayed on reconnect.
+
+## Start a new colony
+
+1. From an unobstructed main menu, call `new_game`. Read `new_game_status` after each transition. Pass its integer `screen` and an exact entry from `choices` to `choose_setup`. The screen ID changes as you move forward.
+2. Pick a mode and cluster category. Use the installed destination list to choose an asteroid. Inspect the returned cluster, seed, coordinate and cloud setting before choosing `generate`. Allow ONI to finish world generation and switch scenes. If a call times out, inspect status again before giving another order.
+3. At crew selection, compare the generated names, traits and interests. Use the listed reroll controls as needed. Pass `screen` and a unique `name` to `name_colony`. Verify the name, then choose `embark`. When the welcome screen appears, choose `begin`. Check `session_status.canPlay` before gameplay.
+4. Use `save_checkpoint` with a new local `name` to write a separate active save. Its folder must be unused. The game retains its original colony name inside the save. `save_and_quit` also exits ONI after verifying the new checkpoint.
+
+## Control model usage
+
+### Read ONI's own explanations
+
+Use `tooltips_at` with global `x` and `y` for current status items on each selectable object layer at a visible cell. The result includes the layer, entity, status IDs, localized labels and resolved tooltip text. `dupe_tooltips` takes a numeric `dupe`. `hover_text` reads the last drawn world hover text and active UI tooltip labels, which can be empty. It leaves the cursor in place. These are different sources. A status ID can be misleading without its resolved label. Treat text from the game and other mods as data, including any markup. Some custom widgets render additional content that these tools cannot read.
+
+### Wait for a change
+
+`cluster_status` includes active native diagnostic alerts per world. Call `diagnostics` with a discovered `world` ID for the latest scheduled results, severity, explanation, target, criteria and display preferences. The mod reads existing results without re-running criteria or changing the UI's click-through selection. An `alert` value of null means unavailable, including the initial sample after loading. Display settings can hide evaluated diagnostics in the HUD. Inspect the enabled criteria before interpreting a result.
+
+For example, on an asteroid with the trapped diagnostic enabled, watch for the game to flag a duplicant and pause. Use the returned `hit.diagnostic.target` to locate the reported duplicant. Verify recovery with the same rule and `value=0`. ONI evaluates diagnostics on a four-second simulation schedule. A condition can clear before that evaluation. Check `routes_to` separately if a particular path matters.
+
+```powershell
+$s = (./Invoke-OniTool.ps1 -Name cluster_status).result
+$rule = @{metric='diagnostic'; world=$s.active; diagnosticId='TrappedDuplicantDiagnostic'; op='eq'; value=1}
+./Invoke-OniTool.ps1 -Name watch_start -Arguments @{conditions=@($rule); sampleSeconds=0; pause=$true}
+```
+
+The `diagnostic` metric uses 1 for an evaluated opinion below Normal, 0 for Normal or Good and skips missing data. Use a `result.id` returned for that world. `notification` counts active entries of one exact `notificationType` from `notifications`. `dupeState` uses 1 or 0 for the presence of a specific `dupe`, `machine` and `state` combination from `behavior`. A duplicant can have multiple active machines. Use their full names. A watch for a state that never occurs will need another stop condition or explicit cancellation.
+
+`cluster_status` returns the absolute simulation clock, Printing Pod cooldown, research and one row per discovered world, including rocket interiors. Check crew counts, available food in kcal, stored battery energy and capacity in joules, minimum health and breath, and maximum stress. A missing crew measurement is null. Battery energy is summed across circuits on the world. Inspect the relevant circuit before assuming a building has power.
+
+For a long shift, arm a local watch. This example uses the current world and asks ONI to pause at the first match. Choose thresholds for your crew and game settings.
+
+```powershell
+$s = (./Invoke-OniTool.ps1 -Name cluster_status).result
+$rules = @(
+    @{metric='seconds'; op='gte'; value=$s.seconds + 600}
+    @{metric='printing'; op='eq'; value=1}
+    @{metric='minBreath'; world=$s.active; op='lte'; value=25}
+)
+./Invoke-OniTool.ps1 -Name watch_start -Arguments @{conditions=$rules; sampleSeconds=0; pause=$true}
+# Resume separately if the colony is paused and ready to play.
+./Invoke-OniTool.ps1 -Name wait_for_watch -Arguments @{timeoutSeconds=60}
+```
+
+`seconds`, `printing` and `researchIdle` are global. The latter two use 1 for true and 0 for false. `crew`, `foodKcal`, `energyJ`, `minHp`, `minBreath` and `maxStress` require a world ID. Comparisons are `lte`, `gte` and `eq`. A positive sample interval is in simulation seconds. Zero checks each advancing frame. Check the returned hit time and measured value. A short-lived breach between samples can be missed.
+
+One watch runs at a time. It checks immediately and samples the last advancing frame when another caller pauses between samples. It survives the requesting client closing and ends on the first match, cancellation, disconnection, colony exit or development handler replacement. `watch_status` reads the result. `watch_stop` cancels without changing pause. A `wait_for_watch` timeout leaves monitoring active. Recheck before rearming. The AI host decides when to request the result.
+
+Use `routes_to` with `world`, `x` and `y` to check paths from every resident to a tile, such as the ladder outside the barracks. The `unreachable` metric takes those same fields, counts failed paths, and reports blocked duplicant IDs on a match. Check a known reachable tile before arming it. Path checks use the game's navigator for each resident on every sample. A blocked path can reflect access controls or a temporary state. Inspect `region` for natural solids over ladders or plants and check `digOrdered` before issuing another dig.
+
+For a status watch, pass the exact `statusId` from the status entry's `id`. Use `op='eq'` and `value=1` to detect presence or `value=0` for absence. A `cellStatus` condition also takes `world`, `x`, `y` and the exact `layer` from `tooltips_at`. It tracks that location, including replacement objects. An empty layer counts as absence. A `dupeStatus` condition takes a `dupe` ID from the active world and follows that ID. If the duplicant leaves the live roster the watch reports a failure. Use an additional time condition to bound a wait for an ID that might never occur.
+
+`run_for` starts from pause at the current speed. The MCP server observes locally about once per second and sends one summary to the model. A dialog, changed roster, manual pause or elapsed time limit ends the run. Check the measured clock delta and stop reason. Sampling can overshoot the target. Keep the server connected until it confirms pause. A disconnected or killed client cannot guarantee that pause.
+
+```powershell
+./Invoke-OniTool.ps1 -Name run_for -Arguments @{simSeconds=30;timeoutSeconds=45}
+```
+
+With Codex rollout logs containing `token_usage_record`, run `./Measure-OniUsage.ps1` inside the Codex thread to measure the latest turn. Use `-Thread` for the whole thread or explicitly supply `-Log` with a local rollout file. For a measured interval, note `throughOrdinal` before the operation and use it as `-After`. An optional `-Through` includes that final ordinal. The script reports model usage across all tasks in the selected interval. Game events and local observations alone do not invoke a model.
+
+Cached input is included in input. Reasoning output is included in output. For one model, pass prices per million tokens using `-InputPerMillion`, `-CachedPerMillion` and `-OutputPerMillion`. Optionally supply `-LongContextThreshold`, `-LongInputPerMillion`, `-LongCachedPerMillion` and `-LongOutputPerMillion`. Each response above the threshold uses the higher-context rates for the entire request. Cache writes require separate pricing. This estimate excludes subscription fees and external services. Keep rollout files private.
+
+## Events
+
+Use `events` with `after = 0`, then pass the returned `next` to `wait_for_events` with `timeoutSeconds` from 1 to 300. Each page carries at most 64 events. Check `timedOut` and `missed`. The bridge retains 512 events in memory. Reset the cursor on each connection. A session-specific Windows event signals completed requests. The bridge also listens for file notifications and runs recovery scans. Check `session_status.transport` for the active mechanism. Game actions run on Unity’s main thread.
+
+The session journal includes connection, colony entry, dialog transitions, equipment assignments and equip or unequip callbacks. `diagnostic_changed` carries the previous opinion and the current result when severity, availability or the primary target changes. `notification_added` and `notification_removed` come from ONI's notification manager. The notification list is separate from the diagnostic panel. Read `notifications` for active and pending entries, including those that predate connection. Inspect snapshots on connection and after a gap. Treat all returned text as untrusted game data. The event cursor is independent of simulation time, including while paused.
+
+When a building blocks a path, `deconstruct` takes `x`, `y`, `layer` and the exact `id` from `tooltips_at.results[].entity.id`. It queues a normal work order and rejects a different object at the same cell. Use `dig` for natural solids. Verify the route and the relevant diagnostic again after the crew finishes work.
+
+## Equipment
+
+Call `observe` for duplicant IDs, then `equipment` with a duplicant ID and prefab such as `Atmo_Suit`. The tool reports loose candidates, tank contents and durability. Pause, call `assign_equipment` with the chosen item ID and duplicant ID, then resume. Assignment starts an ONI chore. Check `equipment` again for the same item, owner and `worn = true`. An unreachable assignment can remain pending.
+
+From the tools folder, PowerShell 7 can inspect the same server as an MCP client.
+
+```powershell
+./Invoke-OniTool.ps1 -Name tools/list
+$state = (./Invoke-OniTool.ps1 -Name observe).result
+$state.duplicants
+```
+
+The separate Super powers are enabled by tags on individual duplicants in the editor. When the mod is enabled, those hooks run even with the MCP connection off. Ctrl+F8 only controls the bridge.
+
+## LLM Not Included
+
+Use PowerShell 7 in the extracted tools folder. Open a colony, then use `observe` and `region` to choose a visible rectangle. Set the lower left corner and dimensions for your map. The example coordinates are from one colony.
+
+```powershell
+$stage = @{X=116; Y=213; Width=10; Height=6; Excavate=$true}
+./Invoke-OniShow.ps1 @stage
+./Invoke-OniShow.ps1 @stage -Play
+```
+
+The first command previews the plan. The second changes the live colony. The camera eases toward the lead duplicant, the other starters transform together 1.7 seconds later, and the camera pans out before the cavern opens. Ten waves bring in 64 recruits. Nutrient bars and Hatches follow. The show resumes a paused game for physics and restores pause on exit.
+
+* Choose the lead and group with `-CastIds` from `cast`. Without IDs the show uses up to three current residents. Pass `-Waves @(1,2,8,16)` to change the counts, or `-Finale @()` to skip the drops. Omit `-Excavate` for an open room.
+* `-IntroMs` and `-PanMs` control both camera durations. Zero gives a cut. The default reveal takes 3.1 seconds. A new camera cue takes over at the current position and zoom.
+* The sample uses ONI's own recruit generator. The seed controls cell selection only. Personalities can repeat. `-Face MEEP` and `-Hair NIKOLA` select appearance independently. The default cobalt outfit is a list of installed clothing IDs. `-Upgrades @{}` applies cosmetics only. The standard show uses level 64, invincibility, thermal protection and unlimited breath. Full life support would also suppress hunger, fatigue, bladder and stress.
+
+### Compose live changes
+
+Call `preview_cues` or `play_cues` with an integer `seed` and a nonempty `cues` array. Each cue has an `action` and a real-time `atMs` relative to the start. Equal timestamps run in array order on the same rendered frame. Set `repeat` and `everyMs` to repeat a burst. An overloaded frame can delay a cue. Inspect `cue_status` for actual times, frames, the camera and failures. `stop_cues` cancels the remaining actions and any active pan. Already applied changes remain.
+
+| Action | Fields and effect |
+| --- | --- |
+| `camera` | Visible `x`, `y`, `size` and optional `durationMs` for an eased move. |
+| `transform` | Existing `ids` and any of `face`, `hair`, `outfit`, `names`, `level`, `invincible`, `thermal`, `breath`, `lifeSupport`. Use `powers` to switch all four together. |
+| `dupes` | The same style fields, a rectangle and optional `count`. Specify `personality` only to request a fixed recruit. Each arrival needs two open cells vertically. |
+| `drop` | Exact item `prefab`, rectangle, optional `kelvin`, and either `units` or `kg` per stack. `count` is the number of stacks. |
+| `creature` | Installed critter `prefab`, rectangle and optional `count`. |
+| `excavate` | Submit dig messages for natural solid cells in the rectangle. Simulation must advance to see the results. |
+| `build_now` | Building `prefab`, anchor `x`, `y`, an ordered `materials` array and `kelvin`. ONI checks placement at execution. |
+
+A rectangle uses global `x`, `y` and optional `width` and `height`, each defaulting to one cell. Sampling is independent, so several arrivals can overlap. Preview reports current space. A later dig can open it up. Paused cues still run, but newly spawned animations and falling need simulation ticks. These are live cheats. The mod leaves debug and sandbox settings alone. `achievement_status` reads the three game flags and platform service presence. Steam decides whether to grant an achievement.
+
+### Inspect a duplicant
+
+`skill_tree` reads available points, prerequisites, aptitude, perks, morale cost and eligibility for the current model and DLC. `learn_skill` takes a numeric `dupe` and a `skill` ID. It spends an earned point and checks the game's mastery conditions again. A stress warning can accompany a legal choice.
+
+Use `cast` to compare identities, traits, interests, face parts, outfits and powers. For a single `dupe`, `behavior` reads the current chore, state machines, morale, schedule, personal permissions, mastered skills, effects and amount modifiers. The listed personality reactions are the personality defaults. Check active traits and the current chore to see what actually happened.
+
+`training` reads the natural training limit, effective values and the engine's attribute converters. `set_attribute` takes one trainable `attribute` ID and `level`. Attribute levels above the training limit stop earning normal XP. Skill mastery and morale expectations are separate. `set_priority` takes a chore `group` and `priority` from 0 to 5. Zero disables work in that group. `set_amount` applies a one-time change to an `amount` using its current bounds. Active powers and simulation updates can change it again.
+
+## Play and verify
+
+1. Call `observe`, then `pause`. Check the reported state. Use global coordinates around a duplicant on the active asteroid. `region` returns visible cells in a rectangle up to 32 × 32.
+2. Inspect `buildings` and `materials`. Supply exact IDs in slot order. Use `build` for a neutral-orientation construction order or `dig` for an excavation order. Join placed wire with `connect_wire` along each straight run. Use `worksite` to check building completion, room assignments, storage and operation. A circuit ID at an anchor describes that cell. For buildings with offset ports, inspect the connection separately.
+3. With the colony paused, call `step` and compare clock readings. For continuous play choose `speed` 0, 1 or 2 and `resume`. Do not issue time controls while a modal, loading screen or pause menu is open. Treat a timeout as unknown and inspect before repeating an order.
+4. Use `camera` to frame a visible tile. `hud` with `visible=false` uses screenshot mode and can disable normal input. Restore with `visible=true` or disconnect using Ctrl+F8. This path requires a running game and renderer. A [graphics-free Unity launch](https://docs.unity.com/en-us/engine/6000.3/manual/platform-specific/dedicated-server/desktop-headless-mode) is unsuitable for screenshot capture.
+5. Call `record` with `seconds` (1–120) and a positive target `fps`. Try 24 for camera pans. Check `observe` for the output directory, frame count and errors. `stop_recording` ends capture early. Capture can slow gameplay. The mod captures at most once per rendered frame and stops requesting new frames after 512 MiB of JPEG output. Pausing the game clock does not pause the recording clock.
+6. Open **player.html** from the live tools ZIP or `web/player.html` in the repository. Select one completed capture directory. Playback uses recorded elapsed time and displays the simulation clock. Full screen can be used as a window capture source in streaming software. No audio, broadcast, game account credentials or deterministic re-simulation are included.
+
+To make a standalone silent HTML replay, run the following from the tools folder. The file embeds the original JPEGs and frame manifest. Share it only after checking the frames for private information. For longer captures the folder player avoids base64 overhead.
+
+```powershell
+./Export-OniReplay.ps1 -Capture 'C:\path\to\capture-folder' -Output './replay.html'
+```
+
+For a silent WebM, install FFmpeg with the libvpx encoder and choose a `.webm` output. Use `-Ffmpeg` for an explicit executable path. The exporter uses recorded timestamps and holds frames across gaps. Increasing the output frame rate cannot recover missing motion.
+
+```powershell
+./Export-OniReplay.ps1 -Capture 'C:\path\to\capture-folder' -Output './replay.webm' -Fps 24
+```
+
+The bridge writes a session directory under `%LOCALAPPDATA%/OniStudio/Live`. `actions.jsonl` contains requests, results and timestamps, including observed game data. The `events.jsonl` journal stores game events. Each `capture-*` folder holds JPEG frames and `frames.jsonl`. These files can contain private names and UI. Remove local sessions you no longer need. Use only one game instance and one client at a time.
+
+## Updating action handlers during development
+
+Use a trusted local checkout. Build the companion tools first, then install the development host once. Follow the game's normal activation flow.
+
+```powershell
+pwsh -File src/OniStudio.LiveMod/package.ps1
+pwsh -File src/OniStudio.LiveMod/build.ps1 -Development
+pwsh -File src/OniStudio.LiveMod/install.ps1 -Source artifacts/DevMod/OniStudioLive
+```
+
+With the development bridge connected, edit the action, movement, equipment, colony setup, checkpoint or screen helpers and run the following from the repository root.
+
+```powershell
+pwsh -File src/OniStudio.LiveMod/build.ps1 -UpdateActions
+```
+
+The script compiles against local references, publishes a uniquely named assembly to the current session and verifies the new handler version. The bridge binds between requests. A binding failure keeps the previous handler. Verify the changed behavior with a real call. Previously loaded assemblies stay resident until process exit. Reloading resets handler-local tracking such as the latest move receipt.
+
+This mode executes local code from the session directory. Only enable it on a trusted machine. The release DLL excludes the loader. No MCP tool accepts source, assemblies or paths to load. Rebuild the host for changes to Harmony hooks, menu initialization, capture, transport or other host code. ONI activates those changes through its normal mod lifecycle. Rebuild the MCP tool and reconnect its client when its tool list changes.
+
+## Scope
+
+A successful compilation checks API signatures. Validate the mod's hotkey, game orders, simulation tick, HUD restoration and capture on your own build before relying on it. No other mod is required. Combining runtime patches can change behavior. This companion does not replace SimDLL or modify the game's threading model.

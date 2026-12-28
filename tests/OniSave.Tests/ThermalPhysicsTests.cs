@@ -44,11 +44,10 @@ public sealed class ThermalPhysicsTests
         Assert.Equal(PhaseStability.WillConvertHigh, ElementThermalPhysics.Evaluate(water, 400f).Status);
     }
 
-    [Fact]
+    [GameFact()]
     public void AllInstalledElementsComputeToStablePhase()
     {
-        string? install = GameAssemblies.FindInstall();
-        if (install == null) return;
+        string install = GameAssemblies.FindInstall()!;
 
         ElementCatalog elements = ElementCatalog.LoadFresh(install);
         List<ElementMember> physical = elements.Members

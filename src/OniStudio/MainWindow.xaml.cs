@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private bool _fillingColonies;
     private bool _fillingWorlds;
     private bool _opening;
+    private bool _writing;
     private string _baseTitle = "Oni Studio";
     private RadioButton? _returnNavAfterPick;
 
@@ -63,6 +64,14 @@ public partial class MainWindow : Window
         };
         _session.MapJumpRequested += (wx, wy) =>
         {
+            if (WorldPicker.ItemsSource is List<WorldChoice> choices)
+            {
+                var destination = choices.FirstOrDefault(c =>
+                    (uint)(wx - ColonyWorlds.WorldOriginX(c.World)) < c.World.Width &&
+                    (uint)(wy - ColonyWorlds.WorldOriginY(c.World)) < c.World.Height);
+                if (destination == null) { _session.ReportStatus("Location is outside the mapped asteroids.", true); return; }
+                WorldPicker.SelectedItem = destination;
+            }
             NavMap.IsChecked = true;
             _mapView.JumpToWorldCoord(wx, wy);
         };
@@ -223,11 +232,17 @@ public partial class MainWindow : Window
         if (res == MessageBoxResult.Cancel) return false;
         if (res == MessageBoxResult.Yes)
         {
-            string target = ResolveQuickSavePath(_path);
-            StudioSettings.CreateAutoBackup(target);
-            File.WriteAllBytes(target, _save.Write());
-            _path = target;
-            _session.ClearDirty();
+            try
+            {
+                string target = ResolveQuickSavePath(_path);
+                Publish(_save, target, !PathsEqual(target, _path));
+                Saved(target);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.GetBaseException().Message, "Could not save", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
         }
 
         return true;
@@ -235,7 +250,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (!ConfirmDiscardOrSave("closing Oni Studio"))
+        if (_writing || _opening || !ConfirmDiscardOrSave("closing Oni Studio"))
         {
             e.Cancel = true;
         }
@@ -246,7 +261,10 @@ public partial class MainWindow : Window
         if (_protect != null && PathsEqual(currentPath, _protect) && !currentPath.EndsWith(".edited.sav", StringComparison.OrdinalIgnoreCase))
         {
             string folder = Path.GetDirectoryName(currentPath) ?? "";
-            return Path.Combine(folder, Path.GetFileNameWithoutExtension(currentPath) + ".edited.sav");
+            string stem = Path.GetFileNameWithoutExtension(currentPath);
+            string path = Path.Combine(folder, stem + ".edited.sav");
+            for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{stem} {i}.edited.sav");
+            return path;
         }
 
         return currentPath;
@@ -255,12 +273,13 @@ public partial class MainWindow : Window
     private void NavChanged(object sender, RoutedEventArgs e)
     {
         if (WorkspaceHost == null || _mapView == null) return;
+        if (!ReferenceEquals(sender, NavMap)) _session.FlushPositions();
         if (ReferenceEquals(sender, NavMap)) WorkspaceHost.Content = _mapView;
         else if (ReferenceEquals(sender, NavDuplicants)) WorkspaceHost.Content = _duplicantsView;
         else if (ReferenceEquals(sender, NavSpawner)) WorkspaceHost.Content = _spawnerView;
         else if (ReferenceEquals(sender, NavResources)) WorkspaceHost.Content = _resourcesView;
         else if (ReferenceEquals(sender, NavSchedules)) WorkspaceHost.Content = _schedulesView;
-        else if (ReferenceEquals(sender, NavWorld)) WorkspaceHost.Content = _worldView;
+        else if (ReferenceEquals(sender, NavWorld)) { WorkspaceHost.Content = _worldView; _worldView.Refresh(); }
         else if (ReferenceEquals(sender, NavGeysers)) WorkspaceHost.Content = _geysersView;
         else if (ReferenceEquals(sender, NavHistory)) WorkspaceHost.Content = _historyView;
         else if (ReferenceEquals(sender, NavRaw)) WorkspaceHost.Content = _rawView;
@@ -280,7 +299,7 @@ public partial class MainWindow : Window
     {
         if (_fillingColonies || _opening || ColonyPicker.SelectedItem is not ColonyFile file) return;
         if (_path != null && PathsEqual(file.Path, _path)) return;
-        if (!ConfirmDiscardOrSave("switching colonies"))
+        if (_writing)
         {
             BindColonies(_colonies, _path);
             return;
@@ -302,32 +321,49 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) await OpenPath(dialog.FileName);
     }
 
-    private async void QuickSaveClick(object sender, RoutedEventArgs e)
+    private static string? Publish(ColonySave save, string path, bool createOnly)
     {
-        if (_save == null || _path == null) return;
-        string chosen = ResolveQuickSavePath(_path);
+        var settings = StudioSettings.Current;
+        return SavePublication.Publish(save, path, settings.AutoBackupOnSave ? StudioSettings.BackupsDirectory : null,
+            settings.MaxBackups, createOnly);
+    }
 
-        ColonySave save = _save;
-        _session.ReportStatus("Creating backup & saving…");
+    private void Saved(string path)
+    {
+        _path = path;
+        Remember(path);
+        _session.Saved(path);
+    }
+
+    private async Task WriteAsync(string path, bool createOnly = false)
+    {
+        if (_save == null || _writing || _opening) return;
+        _writing = true;
+        IsEnabled = false;
+        _session.ReportStatus("Validating and saving…");
         try
         {
-            string? backup = await Task.Run(() =>
-            {
-                string? b = StudioSettings.CreateAutoBackup(chosen);
-                File.WriteAllBytes(chosen, save.Write());
-                return b;
-            });
-            _path = chosen;
-            _session.ClearDirty();
-            Remember(chosen);
-            _session.ReportStatus(backup != null
-                ? $"Saved to {Path.GetFileName(chosen)} (backup created)."
-                : "Saved cleanly to " + chosen);
+            ColonySave current = _save;
+            string? note = await Task.Run(() => Publish(current, path, createOnly));
+            Saved(path);
+            _session.ReportStatus($"Saved {path}. {note}");
         }
         catch (Exception ex)
         {
-            _session.ReportStatus(ex.InnerException?.Message ?? ex.Message, isError: true);
+            _session.ReportStatus($"Save failed. {ex.GetBaseException().Message}", isError: true);
         }
+        finally
+        {
+            _writing = false;
+            IsEnabled = true;
+        }
+    }
+
+    private async void QuickSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_path == null) return;
+        string target = ResolveQuickSavePath(_path);
+        await WriteAsync(target, createOnly: !PathsEqual(_path, target));
     }
 
     private async void SaveClick(object sender, RoutedEventArgs e)
@@ -352,24 +388,7 @@ public partial class MainWindow : Window
             }
         }
 
-        ColonySave save = _save;
-        _session.ReportStatus("Saving…");
-        try
-        {
-            await Task.Run(() =>
-            {
-                StudioSettings.CreateAutoBackup(chosen);
-                File.WriteAllBytes(chosen, save.Write());
-            });
-            _path = chosen;
-            _session.ClearDirty();
-            Remember(chosen);
-            _session.ReportStatus("Saved " + chosen);
-        }
-        catch (Exception ex)
-        {
-            _session.ReportStatus(ex.InnerException?.Message ?? ex.Message, isError: true);
-        }
+        await WriteAsync(chosen);
     }
 
     private async void NewClick(object sender, RoutedEventArgs e)
@@ -381,26 +400,19 @@ public partial class MainWindow : Window
         int n = 2;
         while (File.Exists(chosen)) chosen = Path.Combine(folder, $"{stem} Copy {n++}.sav");
 
-        ColonySave save = _save;
-        _session.ReportStatus("Creating copy…");
-        try
-        {
-            await Task.Run(() => File.WriteAllBytes(chosen, save.Write()));
-            _path = chosen;
-            _protect = null;
-            Remember(chosen);
-            _session.ReportStatus("Created " + chosen);
-        }
-        catch (Exception ex)
-        {
-            _session.ReportStatus(ex.InnerException?.Message ?? ex.Message, isError: true);
-        }
+        await WriteAsync(chosen, createOnly: true);
     }
 
     private async Task OpenPath(string path)
     {
-        if (_opening) return;
+        if (_opening || _writing) return;
+        if (!ConfirmDiscardOrSave("opening another save"))
+        {
+            BindColonies(_colonies, _path);
+            return;
+        }
         _opening = true;
+        IsEnabled = false;
         _session.ReportStatus("Loading " + Path.GetFileName(path) + "…");
         try
         {
@@ -437,6 +449,7 @@ public partial class MainWindow : Window
         finally
         {
             _opening = false;
+            IsEnabled = true;
         }
     }
 
@@ -467,7 +480,23 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (_opening || _writing) return;
+        if (Finder.IsVisible)
+        {
+            if (e.Key == Key.Escape) CloseFinder();
+            else if (e.Key == Key.Enter) RunResult();
+            else if (e.Key is Key.Up or Key.Down && FindResults.Items.Count != 0)
+            {
+                FindResults.SelectedIndex = Math.Clamp(FindResults.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, FindResults.Items.Count - 1);
+                FindResults.ScrollIntoView(FindResults.SelectedItem);
+            }
+            else return;
+            e.Handled = true;
+            return;
+        }
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+        if (e.Key == Key.K) { FindClick(this, new RoutedEventArgs()); e.Handled = true; return; }
+        if (e.Key == Key.D && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { ReviewClick(this, new RoutedEventArgs()); e.Handled = true; return; }
         if (e.Key == Key.S)
         {
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) SaveClick(this, new RoutedEventArgs());

@@ -169,8 +169,10 @@ public static class ColonyAnalyzerService
     public static int DeleteLooseDebrisOfElement(ColonySave save, int elementHash)
     {
         int removed = 0;
+        var elements = ElementCatalog.Load();
         foreach (PrefabGroup group in save.Body.Groups)
         {
+            if (!elements.TryGet(group.Name, out var material) || material.Hash != elementHash) continue;
             for (int i = group.Objects.Count - 1; i >= 0; i--)
             {
                 GameObjectRecord obj = group.Objects[i];

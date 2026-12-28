@@ -88,6 +88,11 @@ public sealed class ColonySave
     /// <summary>The body bytes exactly as decompressed, used to prove a rewrite.</summary>
     public byte[] OriginalBody { get; init; } = [];
 
+    // zlib streams need not be unique. Reuse the exact stream only after reserializing
+    // and comparing the complete uncompressed body, including bound storage tails.
+    private byte[]? OriginalCompressed { get; init; }
+    private int OriginalCompression { get; init; }
+
     public JsonDocument HeaderDocument => JsonDocument.Parse(HeaderJson);
 
     public string? HeaderString(string name)
@@ -124,6 +129,8 @@ public sealed class ColonySave
             Templates = templates,
             Body = body,
             OriginalBody = bodyBytes,
+            OriginalCompressed = compression == 0 ? null : stored,
+            OriginalCompression = compression,
         };
     }
 
@@ -141,7 +148,9 @@ public sealed class ColonySave
 
         writer.Bytes(HeaderJson);
         Templates.Write(writer);
-        writer.Bytes(Compression != 0 ? Deflate(body) : body);
+        if (OriginalCompressed != null && Compression == OriginalCompression && body.AsSpan().SequenceEqual(OriginalBody))
+            writer.Bytes(OriginalCompressed);
+        else writer.Bytes(Compression != 0 ? Deflate(body) : body);
         return writer.ToArray();
     }
 
@@ -246,7 +255,7 @@ public sealed class ColonySave
     {
         if (Body.Settings.Find("nextUniqueID") is not KNumber next)
         {
-            return;
+            throw new SaveFormatException("Cannot allocate an object without nextUniqueID.");
         }
 
         foreach (ComponentRecord component in record.Components)
@@ -267,13 +276,22 @@ public sealed class ColonySave
 
     public byte[] WriteBody()
     {
-        SyncSpawnableWithVisible();
-        ColonyStudio.HealInvalidPersonalities(this);
-
-        foreach ((KObj obj, List<StoredItem> items) in _storage)
+        // A carried suit can have its own gas storage. Serialize children first,
+        // regardless of binding order or a move between inventory and world.
+        var writing = new HashSet<KObj>();
+        var written = new HashSet<KObj>();
+        void FlushStorage(KObj obj)
         {
+            if (written.Contains(obj) || !_storage.TryGetValue(obj, out var items)) return;
+            if (!writing.Add(obj)) throw new SaveFormatException("Cyclic item storage.");
+            foreach (var item in items)
+            foreach (var component in item.Object.Components)
+                if (component.TypeName == "Storage" && component.Body is KObj nested) FlushStorage(nested);
             obj.Tail = StorageItems.Write(items, Templates);
+            writing.Remove(obj);
+            written.Add(obj);
         }
+        foreach (var obj in _storage.Keys) FlushStorage(obj);
 
         foreach ((KObj obj, NavigatorTail tail) in _navigators)
         {
@@ -326,93 +344,6 @@ public sealed class ColonySave
         }
 
         return writer.ToArray();
-    }
-
-    /// <summary>
-    /// Enforces ONI's <c>WorldGenSpawner</c> visibility/spawnable invariant per asteroid:
-    /// <list type="bullet">
-    /// <item>On <b>discovered</b> asteroids, ensures any cell marked visible in <c>GridVisible</c> is also
-    /// marked spawnable in <c>GridSpawnable</c> so buried geysers/plants/POIs spawn on load.</item>
-    /// <item>On <b>undiscovered</b> asteroids, keeps <c>GridSpawnable</c> and <c>GridVisible</c> at <c>0</c>.
-    /// Setting <c>GridSpawnable &gt; 0</c> on an undiscovered asteroid causes <c>WorldGenSpawner+Spawnable..ctor</c>
-    /// to skip registering its <c>fogOfWarChangedLayer</c> listener and return early from <c>TrySpawn()</c>,
-    /// permanently preventing all geysers, critters, plants, and POIs from spawning when the player later
-    /// lands a rocket or teleports there.</item>
-    /// </list>
-    /// </summary>
-    private void SyncSpawnableWithVisible()
-    {
-        if (Body.Root.Find("streamed") is not KMap streamed)
-        {
-            return;
-        }
-
-        byte[]? visible = null;
-        byte[]? spawnable = null;
-        foreach (KPair pair in streamed.Entries)
-        {
-            if (pair.Key is KText key && pair.Value is KPod pod)
-            {
-                if (key.Value == "GridVisible")
-                {
-                    visible = pod.Raw;
-                }
-                else if (key.Value == "GridSpawnable")
-                {
-                    spawnable = pod.Raw;
-                }
-            }
-        }
-
-        if (visible == null || spawnable == null || visible.Length != spawnable.Length)
-        {
-            return;
-        }
-
-        int worldWidth = ColonyWorlds.WorldWidth(this);
-        List<ColonyWorld> worlds = ColonyWorlds.Read(this);
-        if (worldWidth <= 0 || worlds.Count == 0)
-        {
-            // Base-game / single-world fallback when no WorldContainer asteroids exist
-            for (int i = 0; i < visible.Length; i++)
-            {
-                if (visible[i] > 0 && spawnable[i] == 0)
-                {
-                    spawnable[i] = visible[i];
-                }
-            }
-
-            return;
-        }
-
-        foreach (ColonyWorld world in worlds)
-        {
-            int ox = ColonyWorlds.WorldOriginX(world);
-            int oy = ColonyWorlds.WorldOriginY(world);
-            for (int ly = 0; ly < world.Height; ly++)
-            {
-                int rowOffset = (oy + ly) * worldWidth;
-                for (int lx = 0; lx < world.Width; lx++)
-                {
-                    int idx = ox + lx + rowOffset;
-                    if ((uint)idx >= (uint)visible.Length) continue;
-
-                    if (world.Discovered)
-                    {
-                        if (visible[idx] > 0 && spawnable[idx] == 0)
-                        {
-                            spawnable[idx] = visible[idx];
-                        }
-                    }
-                    else
-                    {
-                        // CRITICAL: Never leave GridSpawnable or GridVisible > 0 on undiscovered planets!
-                        spawnable[idx] = 0;
-                        visible[idx] = 0;
-                    }
-                }
-            }
-        }
     }
 
     public readonly record struct HeaderField(string Name, string Text, string Kind);

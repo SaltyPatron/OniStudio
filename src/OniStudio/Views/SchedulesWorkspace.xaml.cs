@@ -74,7 +74,7 @@ public partial class SchedulesWorkspace : UserControl
         };
         actionWrap.Children.Add(maxBtn);
 
-        RootPanel.Children.Add(new SectionCard("Shift Staggerer & Priority Optimizer", "Respects Early Bird, Night Owl, and keeps Bionic schedules cleanly separated.", actionWrap));
+        RootPanel.Children.Add(new SectionCard("Shift and priority tools", null, actionWrap, collapsed: true));
 
         // 2. Interactive Paintable Timelines
         var paletteHeader = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };

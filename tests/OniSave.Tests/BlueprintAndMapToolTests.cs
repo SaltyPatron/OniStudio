@@ -167,14 +167,13 @@ public sealed class BlueprintAndMapToolTests
         Assert.All(liqFilter.ConduitPackets, p => Assert.Equal(0.001f, p.MassKg));
     }
 
-    [Fact]
+    [GameFact(save: true)]
     public void AllBuiltInBlueprintsStampIntoRealSaveAndPassKleiDeserializer()
     {
-        string? install = GameAssemblies.FindInstall();
-        if (install == null) return;
+        string install = GameAssemblies.FindInstall()!;
 
         IReadOnlyList<ColonyFile> colonies = ColonyFiles.Discover();
-        if (colonies.Count == 0) return;
+        Assert.NotEmpty(colonies);
 
         ElementCatalog elements = ElementCatalog.LoadFresh(install);
         ColonySave save = ColonySave.Load(colonies[0].Path);
@@ -184,7 +183,6 @@ public sealed class BlueprintAndMapToolTests
         ColonyWorld world = worlds[0];
 
         BlueprintMaterialProfile profile = BlueprintMaterialProfile.MidGame();
-        bool hasConduitTemplate = save.Templates.TryGet("ConduitFlow+SerializedContents", out _);
         int totalPacketsPrimed = 0;
 
         // Stamp every single built-in blueprint cleanly in a tiled layout inside the asteroid bounds
@@ -210,9 +208,9 @@ public sealed class BlueprintAndMapToolTests
             BlueprintStampResult res = BlueprintEngine.StampIntoSave(save, world, grid!, elements, bp, curX, curY, profile);
             Assert.True(res.CellsWritten > 0, $"Blueprint {bp.Id} wrote 0 cells.");
             Assert.True(res.BuildingsPlaced > 0, $"Blueprint {bp.Id} placed 0 buildings.");
-            if (hasConduitTemplate && bp.ConduitPackets.Count > 0)
+            if (bp.ConduitPackets.Count > 0)
             {
-                Assert.True(res.ConduitPacketsPrimed > 0, $"Blueprint {bp.Id} primed 0 conduit packets.");
+                Assert.Equal(bp.ConduitPackets.Count, res.ConduitPacketsPrimed);
                 totalPacketsPrimed += res.ConduitPacketsPrimed;
             }
 
@@ -220,10 +218,7 @@ public sealed class BlueprintAndMapToolTests
             rowHeight = Math.Max(rowHeight, bp.Height);
         }
 
-        if (hasConduitTemplate)
-        {
-            Assert.True(totalPacketsPrimed >= 10, $"Expected >= 10 primed conduit packets across blueprints, got {totalPacketsPrimed}");
-        }
+        Assert.True(totalPacketsPrimed >= 10, $"Expected >= 10 primed conduit packets across blueprints, got {totalPacketsPrimed}");
 
         // Verify CaptureFromSave extracts terrain + buildings back into a valid ColonyBlueprint
         ColonyBlueprint captured = BlueprintEngine.CaptureFromSave(save, world, grid!, elements, 8, 8, 22, 18, "Captured Test");
@@ -232,8 +227,8 @@ public sealed class BlueprintAndMapToolTests
         Assert.Equal(15 * 11, captured.Cells.Count);
         Assert.NotEmpty(captured.Buildings);
 
-        // Save mutated .sav with ALL 19 stamped blueprints to %TEMP% and validate via Klei's real deserializer!
-        string tmpSav = Path.Combine(Path.GetTempPath(), $"oni_all19_bp_{Guid.NewGuid():N}.sav");
+        // Save mutated .sav with all stamped blueprints to %TEMP% and validate via Klei's real deserializer!
+        string tmpSav = Path.Combine(Path.GetTempPath(), $"oni_all_bp_{Guid.NewGuid():N}.sav");
         try
         {
             File.WriteAllBytes(tmpSav, save.Write());

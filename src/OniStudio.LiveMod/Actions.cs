@@ -1,0 +1,321 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+namespace OniStudio.Live;
+
+internal static class Actions
+{
+    internal static int Int(JObject args, string key, int min, int max)
+    {
+        if (args[key]?.Type != JTokenType.Integer) throw new ArgumentException("Missing integer " + key);
+        int value = args.Value<int>(key);
+        if (value < min || value > max) throw new ArgumentOutOfRangeException(key);
+        return value;
+    }
+
+    internal static bool Visible(int cell) => Grid.IsValidCellInWorld(cell, ClusterManager.Instance.activeWorldId) && Grid.IsVisible(cell);
+    internal static bool Available(BuildingDef def) => def != null && !def.DebugOnly && !def.Deprecated &&
+        def.ShowInBuildMenu && def.IsAvailable() && Game.IsCorrectDlcActiveForCurrentSave(def);
+
+    internal static string[] Choices(string slot) => MaterialSelector.GetValidMaterials(new Tag(slot), true)
+        .Select(t => t.Name).Distinct().OrderBy(t => t, StringComparer.Ordinal).ToArray();
+
+    internal static object Execute(Game game, string name, JObject args, string folder)
+    {
+        if (name == "new_game" || name == "new_game_status" || name == "choose_setup" || name == "name_colony")
+            return NewGameOrders.Execute(game, name, args);
+        var speed = SpeedControlScreen.Instance;
+        var clock = GameClock.Instance;
+        var cluster = ClusterManager.Instance;
+        if (name == "resume" || name == "speed" || name == "assign_equipment" || name == "dig" || name == "build" || name == "move_to")
+            ScreenState.RequireClear();
+        switch (name)
+        {
+            case "cluster_status": return ClusterWatch.Summary();
+            case "diagnostics": return ColonyAlerts.Diagnostics(ClusterWatch.World(args));
+            case "notifications": return ColonyAlerts.Notifications();
+            case "hover_text": return Tooltips.Hover();
+            case "tooltips_at": return Tooltips.At(Cell(args));
+            case "dupe_tooltips": return Tooltips.ForDupe(Int(args, "dupe", 1, int.MaxValue));
+            case "routes_to": return ClusterWatch.RoutesTo(args);
+            case "watch_start":
+            case "watch_stop":
+            case "watch_status":
+                return ClusterWatch.Execute(game, name, args, folder);
+            case "overlays":
+            case "set_overlay":
+                return ColonyViews.Overlays(args, name == "set_overlay");
+            case "room_at": return ColonyViews.RoomAt(game, args);
+            case "crops":
+            case "harvest":
+                return ColonyChoices.Plants(name, args);
+            case "printing_pod":
+            case "open_pod":
+            case "choose_print":
+                return ColonyChoices.Pod(name, args);
+            case "colony_status":
+            case "supplies":
+            case "day_reports":
+            case "ultra_speed":
+            case "research":
+            case "tech_tree":
+            case "recipes":
+            case "queue_recipe":
+            case "plot":
+            case "plant":
+                return ColonyPlay.Execute(name, args);
+            case "achievement_status": return CuePlayer.Achievements(game);
+            case "cast": return CastEffects.Inspect();
+            case "behavior":
+            case "skill_tree":
+            case "learn_skill":
+            case "training":
+            case "set_attribute":
+            case "set_priority":
+            case "set_amount":
+                return Behavior.Execute(name, args);
+            case "preview_cues":
+            case "play_cues":
+            case "cue_status":
+            case "stop_cues":
+                return CuePlayer.Execute(game, name, args, folder);
+            case "save_checkpoint":
+            case "save_and_quit":
+                return ColonyFiles.Save(game, args, name == "save_and_quit");
+            case "ui_state":
+                return new { dialog = ScreenState.Read(), gameStarted = game.GameStarted(), paused = speed.IsPaused };
+            case "choose_dialog":
+                return ScreenState.Choose(Int(args, "dialog", int.MinValue, int.MaxValue), Int(args, "button", int.MinValue, int.MaxValue));
+            case "observe":
+                var active = cluster.activeWorld;
+                return new
+                {
+                    world = cluster.activeWorldId, cycle = clock.GetCycle(), frame = clock.GetFrame(),
+                    grid = new { width = Grid.WidthInCells, height = Grid.HeightInCells },
+                    worldBounds = new
+                    {
+                        minX = (int)active.minimumBounds.x, minY = (int)active.minimumBounds.y,
+                        maxX = (int)active.maximumBounds.x, maxY = (int)active.maximumBounds.y
+                    },
+                    gameStarted = game.GameStarted(),
+                    dialog = ScreenState.Read(),
+                    seconds = clock.GetTimeAsDouble(), paused = speed.IsPaused, speed = speed.GetSpeed(),
+                    screenshotMode = DebugHandler.ScreenshotMode, recording = Capture.Status(),
+                    duplicants = Components.LiveMinionIdentities.Items.Select(d => new
+                    {
+                        id = d.GetComponent<KPrefabID>().InstanceID, name = d.GetProperName(), world = d.GetMyWorldId(),
+                        move = MoveOrders.Last(d),
+                        x = Mathf.FloorToInt(d.transform.position.x), y = Mathf.FloorToInt(d.transform.position.y)
+                    }).ToArray()
+                };
+            case "equipment":
+                return EquipmentOrders.Inspect(Int(args, "dupe", 1, int.MaxValue), args.Value<string>("prefab"));
+            case "can_move_to":
+            case "move_to":
+            {
+                return MoveOrders.Request(Int(args, "dupe", 1, int.MaxValue), Cell(args), name == "move_to");
+            }
+            case "assign_equipment":
+                return EquipmentOrders.Assign(Int(args, "dupe", 1, int.MaxValue), Int(args, "item", 1, int.MaxValue));
+            case "pause": if (!speed.IsPaused) speed.Pause(false); break;
+            case "resume": if (speed.IsPaused) speed.Unpause(false); break;
+            case "speed": speed.SetSpeed(Int(args, "value", 0, 2)); break;
+            case "record": return Capture.Begin(game, folder, Int(args, "seconds", 1, 120), Int(args, "fps", 1, int.MaxValue));
+            case "stop_recording": return Capture.Stop();
+            case "buildings":
+                return Assets.BuildingDefs.Where(Available).Select(b => new
+                {
+                    id = b.PrefabID, b.WidthInCells, b.HeightInCells, slots = b.MaterialCategory,
+                    researched = Db.Get().TechItems.IsTechItemComplete(b.PrefabID)
+                }).ToArray();
+            case "materials":
+            case "build":
+            {
+                var def = Assets.BuildingDefs.SingleOrDefault(d => d.PrefabID == args.Value<string>("prefab"));
+                if (!Available(def)) throw new ArgumentException("Unknown, hidden or unavailable building.");
+                if (name == "materials") return new
+                {
+                    id = def.PrefabID, def.Mass, slots = def.MaterialCategory.Select(slot => new { slot, choices = Choices(slot) }).ToArray(),
+                    requirements = PlanScreen.Instance.GetBuildableState(def).ToString()
+                };
+                int cell = Cell(args);
+                if (game.SandboxModeActive || DebugHandler.InstantBuildMode || !Db.Get().TechItems.IsTechItemComplete(def.PrefabID)
+                    || PlanScreen.Instance.GetBuildableState(def) != PlanScreen.RequirementsState.Complete)
+                    throw new InvalidOperationException("Normal researched construction with available materials required.");
+                string[] ids = args.Value<string>("materials").Split(',');
+                if (ids.Length != def.MaterialCategory.Length) throw new ArgumentException("Wrong number of materials.");
+                for (int i = 0; i < ids.Length; i++)
+                    if (!Choices(def.MaterialCategory[i]).Contains(ids[i])) throw new ArgumentException("Material not allowed in slot " + i);
+                var tags = ids.Select(id => new Tag(id)).ToList();
+                if (tags.Count == 0 || ElementLoader.GetElement(tags[0]) == null)
+                    throw new InvalidOperationException("The primary construction material must be an element.");
+                if (!def.MaterialsAvailable(tags, cluster.activeWorld)) throw new InvalidOperationException("Materials unavailable.");
+                foreach (var offset in def.PlacementOffsets)
+                    if (!Visible(Grid.OffsetCell(cell, offset))) throw new InvalidOperationException("Footprint outside visible world.");
+                Place(def, cell, tags, null);
+                return new { ordered = def.PrefabID, cell };
+            }
+            case "connect_wire":
+            {
+                ScreenState.RequireClear();
+                int start = Cell(args);
+                int end = Cell(new JObject { ["x"] = args["toX"], ["y"] = args["toY"] });
+                Grid.CellToXY(start, out int x, out int y);
+                Grid.CellToXY(end, out int tx, out int ty);
+                if ((x == tx) == (y == ty)) throw new ArgumentException("Select two distinct ends of one straight wire run.");
+                var nodes = new List<(int cell, KAnimGraphTileVisualizer tile, UtilityConnections directions)>();
+                var network = game.electricalConduitSystem;
+                int dx = Math.Sign(tx - x), dy = Math.Sign(ty - y);
+                for (;; x += dx, y += dy)
+                {
+                    int cell = Grid.XYToCell(x, y);
+                    if (!Visible(cell)) throw new InvalidOperationException("Wire route leaves the visible world.");
+                    var go = Grid.Objects[cell, (int)ObjectLayer.WireTile];
+                    var tile = go == null ? null : go.GetComponent<KAnimGraphTileVisualizer>();
+                    if (tile == null || tile.connectionManager != network)
+                        throw new InvalidOperationException("Missing electrical wire at " + x + "," + y + ".");
+                    var directions = network.GetConnections(cell, false);
+                    if (cell != start) directions |= UtilityConnectionsExtensions.DirectionFromToCell(cell, Grid.XYToCell(x - dx, y - dy));
+                    if (cell != end) directions |= UtilityConnectionsExtensions.DirectionFromToCell(cell, Grid.XYToCell(x + dx, y + dy));
+                    foreach (var dir in new[] { UtilityConnections.Left, UtilityConnections.Right, UtilityConnections.Up, UtilityConnections.Down })
+                        if ((directions & dir) != 0 && !network.CanAddConnection(dir, cell, false, out string reason))
+                            throw new InvalidOperationException(reason);
+                    nodes.Add((cell, tile, directions));
+                    if (cell == end) break;
+                }
+                foreach (var node in nodes)
+                    node.tile.UpdateConnections(node.directions);
+                return new { start, end, segments = nodes.Count - 1 };
+            }
+            case "dig":
+            {
+                int cell = Cell(args);
+                if (HasDigOrder(cell)) throw new InvalidOperationException("Dig already ordered.");
+                if (!Grid.Solid[cell] || Grid.Foundation[cell])
+                    throw new InvalidOperationException("Select a natural solid.");
+                if (DigTool.PlaceDig(cell) == null) throw new InvalidOperationException("Dig order rejected. Check dig filters.");
+                return new { ordered = "dig", cell };
+            }
+            case "deconstruct":
+            {
+                ScreenState.RequireClear();
+                int cell = Cell(args);
+                int id = Int(args, "id", 1, int.MaxValue);
+                var obj = Grid.Objects[cell, (int)Layer(args)];
+                if (obj == null || obj.GetComponent<KPrefabID>()?.InstanceID != id)
+                    throw new InvalidOperationException("Target changed. Read tooltips_at for the current layer and entity ID.");
+                var work = obj.GetComponent<Deconstructable>();
+                if (work == null || !work.allowDeconstruction)
+                    throw new InvalidOperationException("Deconstruction unavailable.");
+                if (work.IsMarkedForDeconstruction()) throw new InvalidOperationException("Deconstruction already ordered.");
+                work.QueueDeconstruction(false);
+                if (!work.IsMarkedForDeconstruction()) throw new InvalidOperationException("Game rejected deconstruction.");
+                return new { ordered = "deconstruct", cell, id };
+            }
+            case "camera": return Frame(Cell(args), Int(args, "size", 3, 60));
+            case "worksite":
+            case "region":
+            {
+                int x = Int(args, "x", 0, Grid.WidthInCells - 1), y = Int(args, "y", 0, Grid.HeightInCells - 1);
+                int w = Int(args, "width", 1, Math.Min(32, Grid.WidthInCells - x));
+                int h = Int(args, "height", 1, Math.Min(32, Grid.HeightInCells - y));
+                var cells = new List<object>();
+                var seen = new HashSet<int>();
+                for (int j = y; j < y + h; j++)
+                for (int i = x; i < x + w; i++)
+                {
+                    int cell = Grid.XYToCell(i, j);
+                    if (!Visible(cell)) continue;
+                    var building = Grid.Objects[cell, (int)ObjectLayer.Building];
+                    if (name == "worksite")
+                    {
+                        if (building == null || !seen.Add(building.GetInstanceID())) continue;
+                        var built = building.GetComponent<BuildingComplete>();
+                        var construction = building.GetComponent<BuildingUnderConstruction>();
+                        if (built == null && construction == null) continue;
+                        var storage = building.GetComponent<Storage>();
+                        var room = built == null ? null : game.roomProber.GetRoomOfGameObject(building);
+                        int anchor = Grid.PosToCell(building);
+                        Grid.CellToXY(anchor, out var bx, out var by);
+                        ushort network = game.circuitManager.GetCircuitID(anchor);
+                        cells.Add(new
+                        {
+                            x = bx, y = by, prefab = (built == null ? construction.Def : built.Def).PrefabID,
+                            complete = built != null, room = room?.GetProperName(),
+                            operational = built?.GetComponent<Operational>()?.IsOperational,
+                            circuitAtAnchor = network == ushort.MaxValue ? (int?)null : network,
+                            batteryJoules = built?.GetComponent<Battery>()?.JoulesAvailable,
+                            algaeKg = storage?.GetMassAvailable(SimHashes.Algae),
+                            toiletUsable = built?.GetComponent<Toilet>()?.IsUsable(),
+                            waterKg = storage?.GetMassAvailable(SimHashes.Water),
+                            dirtKg = storage?.GetMassAvailable(SimHashes.Dirt)
+                        });
+                        continue;
+                    }
+                    cells.Add(new
+                    {
+                        x = i, y = j, element = Grid.Element[cell].id.ToString(), kg = Grid.Mass[cell],
+                        kelvin = Grid.Temperature[cell], solid = Grid.Solid[cell], foundation = Grid.Foundation[cell],
+                        digOrdered = HasDigOrder(cell),
+                        germs = Grid.DiseaseCount[cell],
+                        disease = Grid.DiseaseCount[cell] > 0 ? Db.Get().Diseases[Grid.DiseaseIdx[cell]].Id : null,
+                        light = Grid.LightIntensity[cell], decor = Grid.Decor[cell],
+                        building = building == null ? null : building.GetComponent<KPrefabID>()?.PrefabTag.Name
+                    });
+                }
+                return cells;
+            }
+            default: throw new ArgumentException("Unsupported live action.");
+        }
+        return new { paused = speed.IsPaused, speed = speed.GetSpeed() };
+    }
+
+    internal static object Frame(int cell, int size)
+    {
+        if (!Visible(cell)) throw new InvalidOperationException("Camera target is outside the visible world.");
+        CameraController.Instance.SnapTo(Grid.CellToPos(cell), size);
+        return new { cell, size = CameraController.Instance.OrthographicSize };
+    }
+
+    internal static GameObject Place(BuildingDef def, int cell, List<Tag> tags, float? kelvin)
+    {
+        // Port conflict checks inspect the actual preview transform, not
+        // just the cell argument. Keep the shared prefab unmodified.
+        var position = Grid.CellToPosCBC(cell, def.SceneLayer);
+        var preview = GameUtil.KInstantiate(def.BuildingPreview, position, Grid.SceneLayer.Ore, null, LayerMask.NameToLayer("Place"));
+        try
+        {
+            preview.GetComponent<Rotatable>()?.SetOrientation(Orientation.Neutral);
+            preview.SetActive(true);
+            preview.transform.SetPosition(position);
+            if (!def.IsValidPlaceLocation(preview, cell, Orientation.Neutral, out string why))
+                throw new InvalidOperationException("Invalid build site. " + why);
+            var order = kelvin.HasValue
+                ? def.Build(cell, Orientation.Neutral, null, tags, kelvin.Value)
+                : def.TryPlace(preview, position, Orientation.Neutral, tags);
+            if (order == null) throw new InvalidOperationException("Game rejected construction.");
+            return order;
+        }
+        finally { UnityEngine.Object.Destroy(preview); }
+    }
+
+    private static bool HasDigOrder(int cell) => Grid.Objects[cell, (int)ObjectLayer.DigPlacer] != null;
+
+    internal static ObjectLayer Layer(JObject args)
+    {
+        if (args["layer"]?.Type != JTokenType.String || !Enum.TryParse(args.Value<string>("layer"), out ObjectLayer layer) ||
+            layer < 0 || layer >= ObjectLayer.NumLayers || layer.ToString() != args.Value<string>("layer"))
+            throw new ArgumentException("Specify an exact layer from tooltips_at.");
+        return layer;
+    }
+
+    private static int Cell(JObject args)
+    {
+        int cell = Grid.XYToCell(Int(args, "x", 0, Grid.WidthInCells - 1), Int(args, "y", 0, Grid.HeightInCells - 1));
+        if (!Visible(cell)) throw new ArgumentException("Choose a visible cell on the active asteroid.");
+        return cell;
+    }
+}

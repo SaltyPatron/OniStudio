@@ -19,7 +19,7 @@ namespace OniStudio.Rendering;
 /// <item>On-demand KAnim entity sprites (<c>BitmapSource</c>) for buildings, geysers, plants, critters, and duplicants.</item>
 /// </list>
 /// </summary>
-public sealed class GameAssetAtlas : IDisposable
+public sealed partial class GameAssetAtlas : IDisposable
 {
     public const int TileSize = 128; // 4×4 cells at 32 px/cell seamless world tiling
     private const int CacheVersion = 2;
@@ -30,7 +30,6 @@ public sealed class GameAssetAtlas : IDisposable
     private readonly Dictionary<int, byte[]> _terrainTiles; // BGRA32 TileSize×TileSize per element hash
     private readonly Dictionary<int, uint> _elementColors;  // 0xAARRGGBB representative color per element hash
     private readonly ConcurrentDictionary<string, BitmapSource?> _entitySprites = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, (KAnimBuild Build, byte[] Pixels, int Width, int Height)> _swapSheets = new(StringComparer.OrdinalIgnoreCase);
     private UnityAssetArchive? _liveArchive;
     private readonly Lock _archiveLock = new();
 
@@ -179,101 +178,6 @@ public sealed class GameAssetAtlas : IDisposable
 
             return CropSprite(atlasPixels, atlasW, atlasH, frame);
         }
-    }
-
-    /// <summary>
-    /// Composites a live Duplicant portrait (head shape, eyes, mouth, hair, and optional hat) directly from
-    /// the local ONI install's <c>head_swap</c>, <c>hair_swap</c>, and <c>hat_swap</c> KAnim assets.
-    /// </summary>
-    public BitmapSource? RenderDuplicantPortrait(int headShape, int eyes, int mouth, int hair, string? hat)
-    {
-        try
-        {
-            BitmapSource? headBmp = GetSwapSymbol("head_swap", $"headshape_{Math.Max(1, headShape):D3}");
-            if (headBmp == null) return null;
-
-            bool hasHat = !string.IsNullOrWhiteSpace(hat);
-            BitmapSource? eyesBmp = GetSwapSymbol("head_swap", $"eyes_{Math.Max(1, eyes):D3}");
-            BitmapSource? mouthBmp = GetSwapSymbol("head_swap", $"mouth_{Math.Max(1, mouth):D3}");
-            BitmapSource? hairBmp = hasHat
-                ? GetSwapSymbol("hair_swap", $"hat_hair_{Math.Max(1, hair):D3}") ?? GetSwapSymbol("hair_swap", $"hair_{Math.Max(1, hair):D3}")
-                : GetSwapSymbol("hair_swap", $"hair_{Math.Max(1, hair):D3}");
-            BitmapSource? hatBmp = hasHat ? GetSwapSymbol("hat_swap", hat!.Trim()) : null;
-
-            const int size = 128;
-            const double scale = 0.85;
-            var visual = new DrawingVisual();
-            using (DrawingContext dc = visual.RenderOpen())
-            {
-                void DrawPart(BitmapSource? bmp, double cx, double cy, double partScale)
-                {
-                    if (bmp == null) return;
-                    double w = bmp.PixelWidth * partScale;
-                    double h = bmp.PixelHeight * partScale;
-                    dc.DrawImage(bmp, new Rect(cx - w * 0.5, cy - h * 0.5, w, h));
-                }
-
-                // Soft circular portrait backdrop
-                dc.DrawEllipse(
-                    new SolidColorBrush(Color.FromArgb(64, 52, 72, 102)),
-                    new Pen(new SolidColorBrush(Color.FromArgb(110, 118, 154, 198)), 1.5),
-                    new Point(size * 0.5, size * 0.5),
-                    58, 58);
-
-                DrawPart(headBmp, 64, 72, scale);
-                DrawPart(eyesBmp, 64, 70, scale);
-                DrawPart(mouthBmp, 64, 87, scale);
-                DrawPart(hairBmp, 64, 52, scale);
-                DrawPart(hatBmp, 64, 34, 0.72);
-            }
-
-            var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-            rtb.Render(visual);
-            rtb.Freeze();
-            return rtb;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private BitmapSource? GetSwapSymbol(string sheetStem, string symbolName)
-    {
-        string cacheKey = $"__swap:{sheetStem}:{symbolName}";
-        return _entitySprites.GetOrAdd(cacheKey, _ =>
-        {
-            lock (_archiveLock)
-            {
-                if (!_swapSheets.TryGetValue(sheetStem, out var sheet))
-                {
-                    _liveArchive ??= UnityAssetArchive.OpenDefault();
-                    if (_liveArchive == null) return null;
-
-                    string buildName = sheetStem + "_build";
-                    string texName = sheetStem + "_0";
-                    if (!_liveArchive.TextAssets.TryGetValue(buildName, out AssetObjectRef buildRef)) return null;
-                    byte[]? buildBytes = _liveArchive.ReadTextAssetBytes(buildRef);
-                    if (buildBytes == null || !KAnimBuild.TryRead(buildBytes, out KAnimBuild? build) || build == null) return null;
-                    if (!_liveArchive.TryDecodeTexture(texName, out byte[]? pixels, out int w, out int h) || pixels == null) return null;
-
-                    sheet = (build, pixels, w, h);
-                    _swapSheets[sheetStem] = sheet;
-                }
-
-                KAnimSymbol? sym = sheet.Build.Symbols.FirstOrDefault(s =>
-                    s.Frames.Count > 0 && s.Name.Equals(symbolName, StringComparison.OrdinalIgnoreCase));
-                if (sym == null) return null;
-
-                foreach (KAnimFrame frame in sym.Frames)
-                {
-                    BitmapSource? bmp = CropSprite(sheet.Pixels, sheet.Width, sheet.Height, frame);
-                    if (bmp != null) return bmp;
-                }
-
-                return null;
-            }
-        });
     }
 
     private static BitmapSource? CropSprite(byte[] pixels, int atlasW, int atlasH, KAnimFrame frame)

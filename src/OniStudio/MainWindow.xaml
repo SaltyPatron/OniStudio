@@ -14,18 +14,29 @@
     <Window.Resources>
         <local:PreviewImageConverter x:Key="PreviewImage"/>
     </Window.Resources>
+    <Grid Background="{DynamicResource App.Background}">
     <DockPanel>
         <!-- Top Command Bar -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="12,8">
-            <DockPanel LastChildFill="False">
+            <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Left" Content="Open" Click="OpenClick" Margin="0,0,6,0" ToolTip="Open .sav file (Ctrl+O)"/>
                 <Button DockPanel.Dock="Left" Content="Save" Style="{StaticResource AccentButton}" Click="QuickSaveClick" Margin="0,0,6,0"
                         ToolTip="Save directly (Ctrl+S — creates a .edited.sav copy on first save so the original stays untouched)."/>
-                <Button DockPanel.Dock="Left" Content="Save As" Click="SaveClick" Margin="0,0,6,0" ToolTip="Save colony as… (Ctrl+Shift+S)"/>
-                <Button DockPanel.Dock="Left" Content="New Copy" Click="NewClick" Margin="0,0,14,0" ToolTip="Clone to a new save file (Ctrl+N)"/>
-
+                <Button x:Name="FileButton" DockPanel.Dock="Left" Content="More ▾" Click="MoreClick" Margin="0,0,12,0">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Save as…" InputGestureText="Ctrl+Shift+S" Click="SaveClick"/>
+                            <MenuItem Header="New copy" InputGestureText="Ctrl+N" Click="NewClick"/>
+                            <MenuItem Header="Review changes" InputGestureText="Ctrl+Shift+D" Click="ReviewClick"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button DockPanel.Dock="Right" Content="Find   Ctrl+K" Click="FindClick" Margin="10,0,0,0"/>
+                <Button x:Name="UnsavedBadge" DockPanel.Dock="Right" Content="Review edits" ToolTip="Compare with disk (Ctrl+Shift+D)" Click="ReviewClick" Visibility="Collapsed"/>
+                <ComboBox x:Name="WorldPicker" DockPanel.Dock="Right" Width="198" Margin="6,0,8,0" SelectionChanged="WorldChanged"/>
+                <TextBlock DockPanel.Dock="Right" Text="Asteroid" VerticalAlignment="Center" Foreground="{DynamicResource App.Muted}"/>
                 <TextBlock DockPanel.Dock="Left" Text="Colony" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource App.Muted}"/>
-                <ComboBox x:Name="ColonyPicker" DockPanel.Dock="Left" Width="460" Margin="0,0,14,0" SelectionChanged="ColonyChanged"
+                <ComboBox x:Name="ColonyPicker" MinWidth="160" MaxDropDownHeight="540" Margin="0,0,14,0" SelectionChanged="ColonyChanged"
                           IsSynchronizedWithCurrentItem="False">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
@@ -48,15 +59,6 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
 
-                <TextBlock DockPanel.Dock="Left" Text="Asteroid" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource App.Muted}"/>
-                <ComboBox x:Name="WorldPicker" DockPanel.Dock="Left" Width="280" Margin="0,0,12,0" SelectionChanged="WorldChanged"/>
-
-                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="Settings" Click="SettingsClick" Margin="6,0,0,0" ToolTip="Configure ONI install folder, auto-backups, and cache"/>
-                <Button x:Name="ThemeButton" DockPanel.Dock="Right" Content="Light Theme" Click="ToggleThemeClick" Margin="8,0,0,0"/>
-                <Border x:Name="UnsavedBadge" DockPanel.Dock="Right" Background="#B87A18" CornerRadius="10" Padding="8,2" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock Text="UNSAVED" FontSize="10" FontWeight="Bold" Foreground="White"/>
-                </Border>
-                <TextBlock x:Name="DlcBadge" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource App.Muted}" FontSize="12" Margin="0,0,8,0"/>
             </DockPanel>
         </Border>
 
@@ -70,13 +72,23 @@
 
         <!-- Left Navigation Rail -->
         <Border DockPanel.Dock="Left" Width="190" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,1,0" Padding="4,10">
-            <StackPanel>
-                <TextBlock Text="WORKSPACES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="16,2,0,8"/>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <TextBlock x:Name="DlcBadge" Foreground="{DynamicResource App.Muted}" FontSize="11" Margin="10" TextWrapping="Wrap"/>
+                    <UniformGrid Columns="2">
+                    <Button x:Name="SettingsButton" Padding="3" Content="Settings" Click="SettingsClick" Margin="8,0,8,5"/>
+                    <Button x:Name="ThemeButton" Content="Light Theme" Click="ToggleThemeClick" Margin="0,0,8,5" Padding="3"/>
+                    </UniformGrid>
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                <TextBlock Text="COLONY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="16,2,0,8"/>
                 <RadioButton x:Name="NavMap" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Map &amp; Terrain" IsChecked="True" Checked="NavChanged"/>
                 <RadioButton x:Name="NavDuplicants" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Duplicants" Checked="NavChanged"/>
+                <RadioButton x:Name="NavSchedules" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Schedules" Checked="NavChanged"/>
+                <TextBlock Text="SUPPLIES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="16,14,0,6"/>
                 <RadioButton x:Name="NavSpawner" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Item Spawner" Checked="NavChanged"/>
                 <RadioButton x:Name="NavResources" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Resources &amp; Critters" Checked="NavChanged"/>
-                <RadioButton x:Name="NavSchedules" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Schedules" Checked="NavChanged"/>
+                <TextBlock Text="WORLDS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="16,14,0,6"/>
                 <RadioButton x:Name="NavWorld" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Colony &amp; World" Checked="NavChanged"/>
                 <RadioButton x:Name="NavGeysers" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Geysers &amp; Vents" Checked="NavChanged"/>
 
@@ -85,10 +97,22 @@
                 <RadioButton x:Name="NavHistory" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Save History" Checked="NavChanged"/>
                 <RadioButton x:Name="NavRaw" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Raw Inspector" Checked="NavChanged"/>
                 <RadioButton x:Name="NavCatalog" Style="{StaticResource NavButton}" GroupName="WorkspaceNav" Content="Game Catalog" Checked="NavChanged"/>
-            </StackPanel>
+                </StackPanel></ScrollViewer>
+            </DockPanel>
         </Border>
 
         <!-- Active Workspace Host -->
         <ContentPresenter x:Name="WorkspaceHost"/>
     </DockPanel>
+    <Grid x:Name="Finder" Visibility="Collapsed" Background="#80000000" MouseDown="DismissFind">
+        <Border MaxWidth="660" VerticalAlignment="Top" Margin="18,85,18,32" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="1" CornerRadius="9" Padding="18" KeyboardNavigation.TabNavigation="Cycle">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Find a tool, item, duplicant or map object" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                <TextBox x:Name="FindText" DockPanel.Dock="Top" TextChanged="FilterFinder" FontSize="16" Padding="9,6"/>
+                <TextBlock DockPanel.Dock="Bottom" Text="↑ ↓  Navigate     Enter  Open     Esc  Dismiss" Foreground="{DynamicResource App.Muted}" Margin="0,8,0,0"/>
+                <ListBox x:Name="FindResults" MaxHeight="360" Margin="0,10,0,0" MouseDoubleClick="OpenResult" DisplayMemberPath="Label" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Grid>
 </Window>

@@ -44,7 +44,7 @@ public sealed record MapEntityVisual(
     float LocalY,
     int FootprintW,
     int FootprintH,
-    GameObjectRecord? Record);
+    GameObjectRecord? Record, TileBounds Bounds);
 
 public enum EntityLayer
 {
@@ -60,14 +60,14 @@ public enum EntityLayer
 /// Viewport-culled, high-resolution Oxygen Not Included map renderer using actual seamless terrain
 /// textures and KAnim entity sprites from the player's local game install.
 /// </summary>
-public sealed class WorldMapViewport : FrameworkElement
+public sealed partial class WorldMapViewport : FrameworkElement
 {
     private const int MaxUndoSteps = 25;
     private const double MinZoom = 3.0;
     private const double MaxZoom = 64.0;
 
-    private readonly List<byte[]> _undoStack = [];
-    private readonly List<byte[]> _redoStack = [];
+    private readonly List<MapCheckpoint> _undoStack = [];
+    private readonly List<MapCheckpoint> _redoStack = [];
     private readonly List<MapEntityVisual> _entities = [];
 
     private ColonySave? _save;
@@ -168,6 +168,7 @@ public sealed class WorldMapViewport : FrameworkElement
     public event Action<string>? StatusChanged;
 
     public event Action? GridEdited;
+    public event Action? PositionsEdited;
 
     public void Bind(ColonySave? save, ColonyWorld? world, SimGrid? grid, int selectX, int selectY)
     {
@@ -182,6 +183,9 @@ public sealed class WorldMapViewport : FrameworkElement
             _redoStack.Clear();
         }
 
+        _picked.Clear();
+        PreviewMove = null;
+        if (worldChanged) ClearHistory();
         _save = save;
         _world = world;
         _grid = grid;
@@ -241,33 +245,48 @@ public sealed class WorldMapViewport : FrameworkElement
     public void Undo()
     {
         if (_grid == null || _undoStack.Count == 0) return;
-        _redoStack.Add(_grid.Snapshot());
-        byte[] prev = _undoStack[^1];
+        var prev = _undoStack[^1];
+        _redoStack.Add(prev.CaptureCurrent());
         _undoStack.RemoveAt(_undoStack.Count - 1);
-        _grid.Restore(prev);
+        prev.Restore();
+        RestoreSelection(prev);
         _terrainDirty = true;
         InvalidateVisual();
-        StatusChanged?.Invoke($"Undid terrain edit ({_undoStack.Count} left).");
-        GridEdited?.Invoke();
+        StatusChanged?.Invoke($"Undid map edit ({_undoStack.Count} left).");
+        if (prev.Moved == null) GridEdited?.Invoke();
+        else PositionsEdited?.Invoke();
     }
 
     public void Redo()
     {
         if (_grid == null || _redoStack.Count == 0) return;
-        _undoStack.Add(_grid.Snapshot());
-        byte[] next = _redoStack[^1];
+        var next = _redoStack[^1];
+        _undoStack.Add(next.CaptureCurrent());
         _redoStack.RemoveAt(_redoStack.Count - 1);
-        _grid.Restore(next);
+        next.Restore();
+        RestoreSelection(next);
         _terrainDirty = true;
         InvalidateVisual();
-        StatusChanged?.Invoke($"Redid terrain edit ({_redoStack.Count} left).");
-        GridEdited?.Invoke();
+        StatusChanged?.Invoke($"Redid map edit ({_redoStack.Count} left).");
+        if (next.Moved == null) GridEdited?.Invoke();
+        else PositionsEdited?.Invoke();
     }
 
     public void PushUndoSnapshot()
     {
         if (_grid == null) return;
-        _undoStack.Add(_grid.Snapshot());
+        Remember(new MapCheckpoint(_grid));
+    }
+
+    public void ClearHistory()
+    {
+        _undoStack.Clear();
+        _redoStack.Clear();
+    }
+
+    private void Remember(MapCheckpoint before)
+    {
+        _undoStack.Add(before);
         if (_undoStack.Count > MaxUndoSteps) _undoStack.RemoveAt(0);
         _redoStack.Clear();
     }
@@ -317,6 +336,7 @@ public sealed class WorldMapViewport : FrameworkElement
             dc.DrawImage(_terrainBuffer, new Rect(0, 0, vpW, vpH));
         }
 
+        DrawRooms(dc, vpW, vpH);
         if (ShowEntities)
         {
             RenderEntities(dc, vpW, vpH);
@@ -583,7 +603,8 @@ public sealed class WorldMapViewport : FrameworkElement
             }
 
             // Crisp floating labels for Duplicants & Geysers when zoomed in
-            if ((ent.Layer is EntityLayer.Duplicant or EntityLayer.Geyser) && _pixelsPerCell >= 14)
+            if ((ent.Layer is EntityLayer.Duplicant or EntityLayer.Geyser) && _pixelsPerCell >= 14 &&
+                (ent.Bounds.Contains(_hoverX, _hoverY) || ent.Record != null && _picked.Contains(ent.Record)))
             {
                 var ft = new FormattedText(
                     ent.Label,
@@ -622,6 +643,8 @@ public sealed class WorldMapViewport : FrameworkElement
         // Selected cell reticle
         Rect selRect = CellRect(_selectedX, _selectedY, vpW, vpH);
         dc.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(255, 198, 72)), 2), selRect);
+
+        DrawSelection(dc, vpW, vpH);
 
         // Hover footprint preview & active drag HUD
         if (_hoverX >= 0 && _hoverY >= 0 && _hoverX < _world.Width && _hoverY < _world.Height)
@@ -720,20 +743,18 @@ public sealed class WorldMapViewport : FrameworkElement
         int maxY = Math.Min(_world.Height, (int)Math.Ceiling(topWorldY));
 
         var thinPen = new Pen(new SolidColorBrush(Color.FromArgb(36, 200, 220, 245)), 0.75);
-        var storyPen = new Pen(new SolidColorBrush(Color.FromArgb(95, 115, 185, 255)), 1.2);
         thinPen.Freeze();
-        storyPen.Freeze();
 
         for (int x = minX; x <= maxX; x++)
         {
             double sx = WorldToScreen(x, 0, vpW, vpH).X;
-            dc.DrawLine((x % 4 == 0) ? storyPen : thinPen, new Point(sx, 0), new Point(sx, vpH));
+            dc.DrawLine(thinPen, new Point(sx, 0), new Point(sx, vpH));
         }
 
         for (int y = minY; y <= maxY; y++)
         {
             double sy = WorldToScreen(0, y, vpW, vpH).Y;
-            dc.DrawLine((y % 4 == 0) ? storyPen : thinPen, new Point(0, sy), new Point(vpW, sy));
+            dc.DrawLine(thinPen, new Point(0, sy), new Point(vpW, sy));
         }
     }
 
@@ -888,7 +909,7 @@ public sealed class WorldMapViewport : FrameworkElement
         {
             if (group.Name is "Asteroid" or "SaveGame" or "MinionAssignablesProxy") continue;
 
-            EntityLayer layer = ClassifyPrefab(group.Name);
+            EntityLayer layer = _catalog.BuildingSizes.ContainsKey(group.Name) ? EntityLayer.Building : ClassifyPrefab(group.Name);
             (int fw, int fh) = EstimateFootprint(group.Name, layer);
 
             foreach (GameObjectRecord obj in group.Objects)
@@ -904,7 +925,10 @@ public sealed class WorldMapViewport : FrameworkElement
                     _ => _catalog.LabelOf(group.Name),
                 };
 
-                _entities.Add(new MapEntityVisual(group.Name, label, layer, lx, ly, fw, fh, obj));
+                var bounds = TileBounds.For(_catalog, _world, group.Name, obj);
+                bool known = _catalog.BuildingSizes.ContainsKey(group.Name);
+                _entities.Add(new MapEntityVisual(group.Name, label, layer, (bounds.Left + bounds.Right) * 0.5f,
+                    bounds.Bottom, known ? bounds.Width : fw, known ? bounds.Height : fh, obj, bounds));
             }
         }
 
@@ -914,11 +938,12 @@ public sealed class WorldMapViewport : FrameworkElement
             float lx = g.X - originX;
             float ly = g.Y - originY;
             if (lx < 0 || ly < 0 || lx >= _world.Width || ly >= _world.Height) continue;
-            _entities.Add(new MapEntityVisual("GeyserGeneric_" + g.TypeId, $"[Buried] {g.DisplayName}", EntityLayer.Geyser, lx, ly, 3, 3, null));
+            _entities.Add(new MapEntityVisual("GeyserGeneric_" + g.TypeId, $"[Buried] {g.DisplayName}", EntityLayer.Geyser, lx, ly, 3, 3, null, new((int)lx - 1, (int)ly, (int)lx + 1, (int)ly + 2)));
         }
 
         // Draw buildings first, then plants/critters, then geysers, then duplicants on top
         _entities.Sort((a, b) => a.Layer.CompareTo(b.Layer));
+        _picked.RemoveAll(o => !_entities.Any(e => e.Record == o));
     }
 
     private static EntityLayer ClassifyPrefab(string prefab)
@@ -1058,6 +1083,19 @@ public sealed class WorldMapViewport : FrameworkElement
         switch (Tool)
         {
             case MapToolMode.Pick:
+                if (!PickingCoordinates)
+                {
+                    bool multi = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+                    var hits = At(cx, cy);
+                    var hit = hits.FirstOrDefault(h => _picked.Contains(h.Record!)) ?? hits.FirstOrDefault();
+                    if (multi && hit?.Record != null) ToggleObject(hit.Record);
+                    else if (!multi && (hit == null || !_picked.Contains(hit.Record!)))
+                    {
+                        _picked.Clear();
+                        if (hit?.Record != null) _picked.Add(hit.Record);
+                    }
+                    _dragSelection = !multi && hit != null;
+                }
                 CellSelected?.Invoke(cx, cy);
                 InvalidateVisual();
                 break;
@@ -1083,9 +1121,17 @@ public sealed class WorldMapViewport : FrameworkElement
             case MapToolMode.Stamp:
                 if (ActiveBlueprint != null && _save != null)
                 {
-                    PushUndoSnapshot();
-                    BlueprintStampResult res = BlueprintEngine.StampIntoSave(
-                        _save, _world, _grid, _elements, ActiveBlueprint, cx, cy, BlueprintProfile, StampFlipX, StampFlipY);
+                    BlueprintStampResult res;
+                    try
+                    {
+                        res = BlueprintEngine.StampIntoSave(
+                        _save, _world, _grid, _elements, ActiveBlueprint, cx, cy, BlueprintProfile, StampFlipX, StampFlipY, Remember);
+                    }
+                    catch (Exception ex)
+                    {
+                        StatusChanged?.Invoke($"Stamp canceled. {ex.Message}");
+                        break;
+                    }
                     RebuildEntities();
                     string pktNote = res.ConduitPacketsPrimed > 0 ? $", {res.ConduitPacketsPrimed} conduit packets primed" : "";
                     FinishMutation($"Stamped '{ActiveBlueprint.Name}' at ({cx}, {cy}): {res.CellsWritten:N0} cells, {res.BuildingsPlaced} buildings{pktNote}.");
@@ -1135,6 +1181,11 @@ public sealed class WorldMapViewport : FrameworkElement
             _hoverY = cy;
             if (InBounds(cx, cy))
             {
+                if (_leftDown && _dragSelection)
+                {
+                    var (dx, dy) = DragOffset(cx, cy);
+                    SetPreview(dx, dy);
+                }
                 CellHovered?.Invoke(cx, cy);
                 if (_leftDown && Tool is MapToolMode.Paint or MapToolMode.Excavate or MapToolMode.Thermal or MapToolMode.Mass)
                 {
@@ -1172,6 +1223,18 @@ public sealed class WorldMapViewport : FrameworkElement
         if (!_leftDown || e.ChangedButton != MouseButton.Left) return;
         _leftDown = false;
         ReleaseMouseCapture();
+        if (_dragSelection)
+        {
+            _dragSelection = false;
+            SetPreview();
+            (int x, int y) = ScreenToCell(e.GetPosition(this));
+            if (InBounds(x, y))
+            {
+                var (dx, dy) = DragOffset(x, y);
+                MovePicked(dx, dy);
+            }
+            return;
+        }
 
         if (_world == null || _grid == null || _world.Width <= 0 || _world.Height <= 0) return;
         (int cx, int cy) = ScreenToCell(e.GetPosition(this));
