@@ -35,6 +35,7 @@ try {
             } finally { $zip.Dispose() }
         } finally { $stream.Dispose() }
     }
+    & ./tests/Test-OniPackages.ps1 -Server $server.FullName -Mod $mod -Bundle $bundle
     Get-FileHash -LiteralPath $mod,$server.FullName,$bundle -Algorithm SHA256 | ForEach-Object {
         "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
     } | Set-Content -Encoding utf8 "artifacts/OniStudioLive-$tag-SHA256SUMS.txt"

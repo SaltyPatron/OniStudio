@@ -41,6 +41,8 @@ Power banks have a charge per object. The Atomic Power Bank resets its mass when
 
 ## Development
 
+The [public roadmap](https://github.com/SaltyPatron/OniStudio/issues/1) groups work across all three tools. See the [inventory guide](docs/inventory.md) for comparing installed game code, runtime registrations and MCP tools. The [release guide](docs/releasing.md) covers building, verifying and packaging each product.
+
 Install the .NET 10 SDK on Windows. Build from the repository root.
 
 ```powershell

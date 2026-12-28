@@ -61,11 +61,12 @@ jobs:
           Copy-Item "README.md" "$stage/"
 
           $zipPath = "artifacts/OniStudio-$tag-win-x64-portable.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          Compress-Archive -LiteralPath "$stage/OniStudio.exe","$stage/LICENSE","$stage/README.md" -DestinationPath $zipPath -Force
 
           $exeHash = (Get-FileHash "$stage/OniStudio.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $server = & ./src/OniStudio.Mcp/package.ps1
+          & ./tests/Test-OniPackages.ps1 -Server $server.FullName -Editor $zipPath
           $serverHash = (Get-FileHash -LiteralPath $server.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           @(
             "$zipHash  OniStudio-$tag-win-x64-portable.zip"
