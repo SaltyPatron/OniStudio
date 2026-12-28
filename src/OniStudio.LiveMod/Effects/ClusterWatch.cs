@@ -41,7 +41,7 @@ internal sealed class ClusterWatch
     private object hit;
     private static ClusterWatch current;
 
-    private static IEnumerable<WorldContainer> Worlds() =>
+    internal static IEnumerable<WorldContainer> Worlds() =>
         ClusterManager.Instance.WorldContainers.Where(w => w != null && w.IsDiscovered);
 
     internal static int World(JObject args)

@@ -12,6 +12,8 @@ internal static class ColonyAlerts
 {
     private static readonly FieldInfo Active = AccessTools.Field(typeof(NotificationManager), "notifications");
     private static readonly FieldInfo Pending = AccessTools.Field(typeof(NotificationManager), "pendingNotifications");
+    private static readonly FieldInfo WorldDiagnostics = typeof(ColonyDiagnosticUtility)
+        .GetField("worldDiagnostics", BindingFlags.Instance | BindingFlags.NonPublic);
 
     // Read the game's scheduled results. Evaluate() would re-run criteria and
     // mutate the UI's click-through list. Display preferences are separate.
@@ -31,16 +33,14 @@ internal static class ColonyAlerts
         return result.opinion < Opinion.Normal;
     }
 
-    private static IEnumerable<ColonyDiagnostic> Registered(int world)
+    internal static IEnumerable<ColonyDiagnostic> Registered(int world)
     {
         var utility = ColonyDiagnosticUtility.Instance;
-        if (utility == null || !utility.diagnosticDisplaySettings.TryGetValue(world, out var settings))
+        if (utility == null || !(WorldDiagnostics?.GetValue(utility) is Dictionary<int, List<ColonyDiagnostic>> worlds))
+            throw new InvalidOperationException("ONI diagnostic registry unavailable for this build or scene.");
+        if (!worlds.TryGetValue(world, out var list))
             throw new InvalidOperationException("World diagnostics are not initialized.");
-        foreach (var id in settings.Keys)
-        {
-            var diagnostic = utility.GetDiagnostic(id, world);
-            if (diagnostic != null) yield return diagnostic;
-        }
+        return list;
     }
 
     private static object Target(GameObject obj)
@@ -73,7 +73,8 @@ internal static class ColonyAlerts
             diagnostics = Registered(world).Select(d => new
             {
                 result = Result(d),
-                display = utility.diagnosticDisplaySettings[world][d.id].ToString(),
+                display = utility.diagnosticDisplaySettings.TryGetValue(world, out var settings) &&
+                    settings.TryGetValue(d.id, out var display) ? display.ToString() : null,
                 tutorialHidden = utility.IsDiagnosticTutorialDisabled(d.id),
                 criteria = d.GetCriteria().Select(c => new { c.id, c.name,
                     enabled = utility.IsCriteriaEnabled(world, d.id, c.id) }).ToArray()

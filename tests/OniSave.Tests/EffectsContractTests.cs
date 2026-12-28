@@ -16,7 +16,8 @@ public class EffectsContractTests
             .Select(t => t!["name"]!.GetValue<string>()).ToHashSet();
         string[] reads = ["preview_cues", "cast", "cue_status", "achievement_status", "training", "behavior",
             "cluster_status", "watch_status", "wait_for_watch", "skill_tree", "routes_to",
-            "dupe_tooltips", "tooltips_at", "hover_text", "diagnostics", "notifications"];
+            "dupe_tooltips", "tooltips_at", "hover_text", "diagnostics", "notifications",
+            "runtime_inventory", "registry_entries", "prefab_components", "chore_evidence", "chores_at", "diagnostic"];
         string[] writes = ["play_cues", "stop_cues", "set_amount", "set_priority", "set_attribute", "watch_start", "watch_stop", "learn_skill", "deconstruct"];
         foreach (var name in reads.Concat(writes))
         {
@@ -24,6 +25,10 @@ public class EffectsContractTests
             Assert.Equal(reads.Contains(name), tools[name]["annotations"]!["readOnlyHint"]!.GetValue<bool>());
         }
         var schema = tools["play_cues"]["inputSchema"]!;
+        var search = tools["chore_evidence"]["inputSchema"]!["properties"]!;
+        Assert.Equal(new[] { "lastSearch", "lastSuccessfulSearch" }, search["source"]!["enum"]!.Deserialize<string[]>());
+        Assert.Equal(1, search["count"]!["minimum"]!.GetValue<int>());
+        Assert.Null(tools["queue_recipe"]["inputSchema"]!["properties"]!["count"]!["minimum"]);
         Assert.True(JsonNode.DeepEquals(schema, tools["preview_cues"]["inputSchema"]));
         var cue = schema["properties"]!["cues"]!["items"]!;
         var condition = tools["watch_start"]["inputSchema"]!["properties"]!["conditions"]!["items"]!;

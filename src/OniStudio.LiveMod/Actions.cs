@@ -35,7 +35,13 @@ internal static class Actions
         switch (name)
         {
             case "cluster_status": return ClusterWatch.Summary();
+            case "runtime_inventory": return RuntimeInventory.Read();
+            case "registry_entries": return RuntimeInventory.Entries(args);
+            case "prefab_components": return RuntimeInventory.ComponentsFor(args);
+            case "chore_evidence": return ChoreEvidence.Search(args);
+            case "chores_at": return ChoreEvidence.At(Cell(args), Int(args, "dupe", 1, int.MaxValue));
             case "diagnostics": return ColonyAlerts.Diagnostics(ClusterWatch.World(args));
+            case "diagnostic": return ColonyAlerts.Result(ColonyAlerts.Find(ClusterWatch.World(args), args.Value<string>("id")));
             case "notifications": return ColonyAlerts.Notifications();
             case "hover_text": return Tooltips.Hover();
             case "tooltips_at": return Tooltips.At(Cell(args));

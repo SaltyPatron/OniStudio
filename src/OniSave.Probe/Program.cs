@@ -6,6 +6,20 @@ using OniSave.Save;
 using OniSave.Sim;
 using OniSave.Studio;
 
+if (args is ["--inventory", ..])
+{
+    if (args.Length is < 2 or > 3)
+        throw new ArgumentException("Usage: --inventory output.json [OniStudioLive.dll]");
+    string install = GameAssemblies.FindInstall() ?? throw new InvalidOperationException("Set ONI_INSTALL to the game root.");
+    var index = GameSystemInventory.Read(Path.Combine(install, "OxygenNotIncluded_Data", "Managed"), args.ElementAtOrDefault(2));
+    using var file = new FileStream(args[1], FileMode.CreateNew, FileAccess.Write);
+    System.Text.Json.JsonSerializer.Serialize(file, index, System.Text.Json.JsonSerializerOptions.Web);
+    Console.WriteLine($"{index.Types.Length} types, {index.GameHashes.Count} game hashes, {index.Types.Sum(t => t.Events.Length)} declared events");
+    foreach (var group in index.Types.Where(t => !t.Abstract).SelectMany(t => t.Categories).GroupBy(x => x).OrderBy(g => g.Key, StringComparer.Ordinal))
+        Console.WriteLine($"{group.Key} {group.Count()}");
+    return;
+}
+
 string DefaultSave() => ColonyFiles.Discover().FirstOrDefault()?.Path
     ?? throw new FileNotFoundException("No local ONI saves found. Specify a .sav path.");
 
