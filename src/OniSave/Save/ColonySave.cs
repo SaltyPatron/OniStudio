@@ -88,6 +88,10 @@ public sealed class ColonySave
     /// <summary>The body bytes exactly as decompressed, used to prove a rewrite.</summary>
     public byte[] OriginalBody { get; init; } = [];
 
+    /// <summary>Byte offsets in the original file, before any edits or reserialization.</summary>
+    public int OriginalTemplatesOffset { get; private init; }
+    public int OriginalPayloadOffset { get; private init; }
+
     // zlib streams need not be unique. Reuse the exact stream only after reserializing
     // and comparing the complete uncompressed body, including bound storage tails.
     private byte[]? OriginalCompressed { get; init; }
@@ -116,7 +120,9 @@ public sealed class ColonySave
         uint headerVersion = reader.U32();
         int compression = headerVersion >= 1 ? reader.I32() : 0;
         byte[] json = reader.Bytes(headerSize);
+        int templateStart = reader.Position;
         TemplateDirectory templates = TemplateDirectory.Read(reader);
+        int payloadStart = reader.Position;
         byte[] stored = reader.Bytes(reader.Remaining);
         byte[] bodyBytes = compression != 0 ? Inflate(stored) : stored;
         WorldBody body = ReadBody(new KleiReader(bodyBytes), templates);
@@ -126,6 +132,8 @@ public sealed class ColonySave
             HeaderVersion = headerVersion,
             Compression = compression,
             HeaderJson = json,
+            OriginalTemplatesOffset = templateStart,
+            OriginalPayloadOffset = payloadStart,
             Templates = templates,
             Body = body,
             OriginalBody = bodyBytes,
