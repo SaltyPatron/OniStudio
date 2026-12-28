@@ -35,9 +35,30 @@ public partial class DuplicantsWorkspace : UserControl
 
     public void SelectDuplicant(GameObjectRecord obj)
     {
+        if (RosterSearch.Text.Length > 0) RosterSearch.Clear();
         _selected = obj;
         Refresh();
         if (RosterList.SelectedItem != null) RosterList.ScrollIntoView(RosterList.SelectedItem);
+    }
+
+    private void ClearRosterQuery(object sender, RoutedEventArgs e) => RosterSearch.Clear();
+
+    private void RosterSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (RosterList == null || _session == null) return;
+        FilterRoster();
+    }
+
+    private void FilterRoster()
+    {
+        var terms = RosterSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        RosterList.Items.Filter = terms.Length == 0 ? null : value =>
+            value is ListBoxItem { Tag: GameObjectRecord d } && _session.Save is { } save &&
+            terms.All(term => string.Join(" ", DuplicantService.GetName(d), DuplicantService.GetPersonality(d, _session.Catalog),
+                SaveContext.IsBionic(save, d) ? "Bionic" : "Organic", string.Join(' ', DuplicantService.GetTraits(d)))
+                .Contains(term, StringComparison.CurrentCultureIgnoreCase));
+        if (RosterList.SelectedIndex < 0 && RosterList.Items.Count > 0) RosterList.SelectedIndex = 0;
+        RosterCountBadge.Text = RosterList.Items.Count.ToString();
     }
 
     public void Refresh()
@@ -51,6 +72,7 @@ public partial class DuplicantsWorkspace : UserControl
 
     private void FillRoster()
     {
+        RosterList.Items.Filter = null;
         RosterList.Items.Clear();
         if (_session.Save == null)
         {
@@ -123,6 +145,7 @@ public partial class DuplicantsWorkspace : UserControl
         if (RosterList.Items.Count > 0)
         {
             RosterList.SelectedIndex = selectIdx;
+            FilterRoster();
             _selected = (RosterList.SelectedItem as ListBoxItem)?.Tag as GameObjectRecord;
         }
         else
@@ -151,8 +174,11 @@ public partial class DuplicantsWorkspace : UserControl
 
         if (_session.Save == null || _selected == null)
         {
-            SelectedName.Text = "No Duplicant Selected";
-            SelectedSubtitle.Text = "Choose a Duplicant from the roster on the left.";
+            SelectedName.Text = RosterSearch.Text.Length == 0 ? "No duplicant selected" : "No matching duplicants";
+            SelectedSubtitle.Text = RosterSearch.Text.Length == 0 ? "Choose a duplicant from the roster." : "Try a name, personality, model or trait, or clear the roster search.";
+            TabSkills.Header = "Skills";
+            TabStats.Header = "Vitals";
+            TabTraits.Header = "Traits";
             ModelBadge.Visibility = Visibility.Collapsed;
             return;
         }
@@ -248,7 +274,7 @@ public partial class DuplicantsWorkspace : UserControl
         static void AddRow(Grid g, ref int idx, string label, UIElement editor, string? tooltip = null)
         {
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var lbl = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 12, 6), ToolTip = tooltip };
+            var lbl = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 12, 6), ToolTip = tooltip };
             lbl.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
             Grid.SetRow(lbl, idx);
             Grid.SetColumn(lbl, 0);
@@ -289,6 +315,7 @@ public partial class DuplicantsWorkspace : UserControl
         }
 
         Grid idGrid = CreateFormGrid();
+        idGrid.ColumnDefinitions[0].Width = new GridLength(120);
         int rowIdx = 0;
 
         var nameBox = new TextBox { Text = DuplicantService.GetName(dupe), Width = 280, HorizontalAlignment = HorizontalAlignment.Left };
@@ -358,7 +385,7 @@ public partial class DuplicantsWorkspace : UserControl
         xpField.ValueCommitted += v => { DuplicantService.SetExperience(dupe, (float)v); _session.MarkDirty(); };
         AddRow(idGrid, ref rowIdx, "Total Experience", xpField);
 
-        var posRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var posRow = new WrapPanel();
         var xField = new NumericField(dupe.X, 0, 2000, true, "X:", boxWidth: 75) { Margin = new Thickness(0, 0, 12, 0) };
         var yField = new NumericField(dupe.Y, 0, 2000, true, "Y:", boxWidth: 75) { Margin = new Thickness(0, 0, 12, 0) };
         xField.ValueCommitted += v => { dupe.X = (float)v; _session.MarkDirty(); };
@@ -372,6 +399,10 @@ public partial class DuplicantsWorkspace : UserControl
 
         UpdatePortrait();
         var idContainer = new DockPanel();
+        idContainer.SizeChanged += (_, _) =>
+        {
+            DockPanel.SetDock(portraitImg, idContainer.ActualWidth < 545 ? Dock.Top : Dock.Left);
+        };
         DockPanel.SetDock(portraitImg, Dock.Left);
         idContainer.Children.Add(portraitImg);
         idContainer.Children.Add(idGrid);

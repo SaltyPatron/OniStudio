@@ -151,6 +151,8 @@ public sealed partial class WorldMapViewport : FrameworkElement
 
     public double ZoomLevel => _pixelsPerCell;
 
+    public event Action? HistoryChanged;
+
     public bool CanUndo => _undoStack.Count > 0;
 
     public bool CanRedo => _redoStack.Count > 0;
@@ -181,6 +183,7 @@ public sealed partial class WorldMapViewport : FrameworkElement
             _simRef = grid.Bytes;
             _undoStack.Clear();
             _redoStack.Clear();
+            HistoryChanged?.Invoke();
         }
 
         _picked.Clear();
@@ -248,6 +251,7 @@ public sealed partial class WorldMapViewport : FrameworkElement
         var prev = _undoStack[^1];
         _redoStack.Add(prev.CaptureCurrent());
         _undoStack.RemoveAt(_undoStack.Count - 1);
+        HistoryChanged?.Invoke();
         prev.Restore();
         RestoreSelection(prev);
         _terrainDirty = true;
@@ -263,6 +267,7 @@ public sealed partial class WorldMapViewport : FrameworkElement
         var next = _redoStack[^1];
         _undoStack.Add(next.CaptureCurrent());
         _redoStack.RemoveAt(_redoStack.Count - 1);
+        HistoryChanged?.Invoke();
         next.Restore();
         RestoreSelection(next);
         _terrainDirty = true;
@@ -282,6 +287,7 @@ public sealed partial class WorldMapViewport : FrameworkElement
     {
         _undoStack.Clear();
         _redoStack.Clear();
+        HistoryChanged?.Invoke();
     }
 
     private void Remember(MapCheckpoint before)
@@ -289,6 +295,7 @@ public sealed partial class WorldMapViewport : FrameworkElement
         _undoStack.Add(before);
         if (_undoStack.Count > MaxUndoSteps) _undoStack.RemoveAt(0);
         _redoStack.Clear();
+        HistoryChanged?.Invoke();
     }
 
     public void SampleAt(int localX, int localY)
@@ -1030,10 +1037,18 @@ public sealed partial class WorldMapViewport : FrameworkElement
     {
         base.OnMouseWheel(e);
         if (_world == null) return;
-        Point p = e.GetPosition(this);
+        ZoomAt(e.GetPosition(this), e.Delta > 0);
+        e.Handled = true;
+    }
+
+    public void Zoom(bool zoomIn) => ZoomAt(new Point(ActualWidth / 2, ActualHeight / 2), zoomIn);
+
+    private void ZoomAt(Point p, bool zoomIn)
+    {
+        if (_world == null) return;
         (double wxBefore, double wyBefore) = ScreenToWorld(p.X, p.Y, ActualWidth, ActualHeight);
 
-        double factor = e.Delta > 0 ? 1.22 : 1.0 / 1.22;
+        double factor = zoomIn ? 1.22 : 1.0 / 1.22;
         _pixelsPerCell = Math.Clamp(_pixelsPerCell * factor, MinZoom, MaxZoom);
 
         // Keep hovered world point fixed under cursor
@@ -1043,7 +1058,6 @@ public sealed partial class WorldMapViewport : FrameworkElement
 
         _terrainDirty = true;
         InvalidateVisual();
-        e.Handled = true;
     }
 
     protected override void OnMouseDown(MouseButtonEventArgs e)

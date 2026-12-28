@@ -9,7 +9,12 @@ namespace OniStudio.Views;
 public partial class GeysersWorkspace : UserControl
 {
     private readonly StudioSession _session;
-    private readonly TextBox _filterBox = new() { Width = 200, Margin = new Thickness(0, 0, 12, 4), ToolTip = "Filter geysers by name or type" };
+    private void ToggleTools(object sender, RoutedEventArgs e)
+    {
+        bool open = TopBar.Visibility != Visibility.Visible;
+        TopBar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        More.Content = open ? "Hide tools" : "Spawn, align or edit all…";
+    }
     private List<GeyserRecord> _geysers = [];
     private List<PickOption> _geyserOptions = [];
 
@@ -17,7 +22,9 @@ public partial class GeysersWorkspace : UserControl
     {
         InitializeComponent();
         _session = session;
-        _filterBox.TextChanged += (_, _) => RenderList();
+        Query.TextChanged += (_, _) => RenderList();
+        State.SelectionChanged += (_, _) => RenderList();
+        ActiveWorld.Click += (_, _) => RenderList();
         _session.SaveChanged += Refresh;
         _session.DataMutated += Refresh;
     }
@@ -41,12 +48,10 @@ public partial class GeysersWorkspace : UserControl
             .OrderBy(p => p.Display, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var filterLbl = new TextBlock { Text = "Filter:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4) };
-        filterLbl.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
-        TopBar.Children.Add(filterLbl);
-        TopBar.Children.Add(_filterBox);
+        ActiveWorld.Content = _session.World?.Name ?? "Active asteroid";
+        ActiveWorld.IsEnabled = _session.World != null;
 
-        var maxAllBtn = new Button { Content = $"Reveal all · Max {_geysers.Count(g => !g.IsBuried)} spawned geysers", Style = (Style)FindResource("AccentButton"), Margin = new Thickness(0, 0, 16, 4) };
+        var maxAllBtn = new Button { Content = $"Whole colony · Reveal all and max {_geysers.Count(g => !g.IsBuried)} spawned geysers", Style = (Style)FindResource("AccentButton"), Margin = new Thickness(0, 0, 16, 4) };
         maxAllBtn.Click += (_, _) =>
         {
             foreach (GeyserRecord g in _geysers)
@@ -93,10 +98,15 @@ public partial class GeysersWorkspace : UserControl
         ListPanel.Children.Clear();
         if (_session.Save == null) return;
 
-        string q = _filterBox.Text.Trim();
-        var filtered = string.IsNullOrEmpty(q)
-            ? _geysers
-            : _geysers.Where(g => g.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) || g.TypeId.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        string q = Query.Text.Trim();
+        bool InScope(GeyserRecord g) => ActiveWorld.IsChecked != true || _session.World is not { } world ||
+            (uint)(g.X - ColonyWorlds.WorldOriginX(world)) < world.Width &&
+            (uint)(g.Y - ColonyWorlds.WorldOriginY(world)) < world.Height;
+        var filtered = _geysers.Where(g => InScope(g) && (State.SelectedIndex == 0 || g.IsBuried == (State.SelectedIndex == 1))
+            && $"{g.DisplayName} {g.TypeId} {g.Kind}".Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        ResultCount.Text = $"{filtered.Count} of {_geysers.Count}";
+        if (filtered.Count == 0)
+            ListPanel.Children.Add(new TextBlock { Text = "No geysers match. Check the asteroid, state and search filters." });
 
         foreach (GeyserRecord geyser in filtered)
         {

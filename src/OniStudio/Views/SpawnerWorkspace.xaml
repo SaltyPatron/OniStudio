@@ -16,10 +16,13 @@
                             <Border DockPanel.Dock="Right" Background="{DynamicResource App.Inset}" BorderBrush="{DynamicResource App.Line}" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
                                 <TextBlock x:Name="CatalogCountBadge" Text="0" FontSize="11" FontWeight="SemiBold"/>
                             </Border>
-                            <TextBlock Text="Item &amp; Material Catalog" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="Items &amp; materials" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <TextBox x:Name="SearchBox" ToolTip="Filter by name, ID, state (Solid / Liquid / Gas), or category" TextChanged="SearchChanged"/>
-                        <WrapPanel x:Name="FilterPills" Margin="0,8,0,0"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Clear" Click="ClearSearch" Padding="8,4" Margin="6,0,0,0" ToolTip="Clear search and keep this category"/>
+                            <TextBox x:Name="SearchBox" Style="{StaticResource SearchField}" Tag="Name, ID or category    Ctrl+F" ToolTip="Type a name, state or category. Use = before a prefab ID for an exact match." TextChanged="SearchChanged"/>
+                        </DockPanel>
+                        <UniformGrid x:Name="FilterPills" Columns="2" Margin="-2,6,-2,4"/>
                         <ComboBox x:Name="AllCategories" ToolTip="All categories, including the game’s resource tags" SelectionChanged="CategoryChanged"/>
                         <DockPanel Margin="0,4,0,0">
                             <Button DockPanel.Dock="Right" Content="Reset" Click="ResetFilters" Margin="6,0,0,0" Padding="8,3"/>
@@ -57,31 +60,44 @@
             </DockPanel>
         </Border>
 
-        <!-- Right Pane: Fixed-Position Workbench (never jumps when switching items) -->
-        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="20,16">
-                <!-- Selected Item Header + Immediate Spawn Buttons -->
-                <DockPanel Margin="0,0,0,14">
-                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button x:Name="HeaderAddBasketBtn" Content="+ Add to Basket" Margin="0,0,8,0" Click="HeaderAddBasketClick"/>
-                        <Button x:Name="HeaderSpawnBtn" Content="Spawn Now" Style="{StaticResource AccentButton}" Padding="16,6" Click="HeaderSpawnClick"/>
+        <DockPanel Grid.Column="1">
+            <Border DockPanel.Dock="Bottom" Padding="16,10" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,1,0,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal" Margin="8,0,0,0">
+                        <Button x:Name="HeaderAddBasketBtn" Content="+ Add to basket" Margin="0,0,8,0" Click="HeaderAddBasketClick"/>
+                        <Button x:Name="HeaderSpawnBtn" Content="Spawn now" Style="{StaticResource AccentButton}" Padding="16,6" Click="HeaderSpawnClick"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="SpawnSummary" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource App.Accent}"/>
+                        <TextBlock x:Name="SpawnTarget" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Top" Padding="16,12" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <Button x:Name="StacksButton" Content="Find stacks" ToolTip="Find this exact prefab in inventory" Click="StacksClick" Padding="9,4"/>
+                        <Button x:Name="BasketButton" Content="Basket" Click="BasketClick" Margin="0,4,0,0" Padding="9,4"/>
                     </StackPanel>
                     <Border x:Name="SelectedBadge" DockPanel.Dock="Left" CornerRadius="4" Padding="9,3" Margin="0,0,10,0" VerticalAlignment="Center" Visibility="Collapsed">
                         <TextBlock x:Name="SelectedBadgeText" FontSize="11" FontWeight="Bold" Foreground="White"/>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock x:Name="SelectedTitle" Text="Select an Item or Material" FontSize="19" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="SelectedTitle" TextWrapping="Wrap" Text="Select an item or material" FontSize="19" FontWeight="SemiBold"/>
                         <TextBlock x:Name="SelectedSubtitle" Text="Your mass, units, stacks, and destination stay locked as you browse items." Foreground="{DynamicResource App.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </DockPanel>
 
-                <!-- Fixed-order hosts: Primary controls ALWAYS stay in the same spot -->
+            </Border>
+            <ScrollViewer x:Name="SpawnBody" VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="16,14">
                 <StackPanel x:Name="ConfigHost"/>
                 <StackPanel x:Name="DestinationHost"/>
                 <StackPanel x:Name="ThermalHost"/>
                 <StackPanel x:Name="BasketHost"/>
                 <Expander Header="Spawn history"><StackPanel x:Name="LogHost"/></Expander>
-            </StackPanel>
-        </ScrollViewer>
+              </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
     </Grid>
 </UserControl>

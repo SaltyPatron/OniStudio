@@ -9,6 +9,7 @@ namespace OniSave.Save;
 public sealed class ColonyFile
 {
     public required string Path { get; init; }
+    public string FileName => System.IO.Path.GetFileName(Path);
 
     public required string Label { get; init; }
 

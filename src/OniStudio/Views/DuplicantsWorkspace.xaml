@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="320" MinWidth="260"/>
+            <ColumnDefinition Width="294" MinWidth="260"/>
             <ColumnDefinition Width="5"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
@@ -20,6 +20,10 @@
                     </DockPanel>
                     <TextBlock x:Name="RosterCount" Foreground="{DynamicResource App.Muted}" FontSize="12" Margin="0,0,0,8"/>
 
+                    <DockPanel Margin="0,4,0,6">
+                        <Button DockPanel.Dock="Right" Click="ClearRosterQuery" Content="Clear" Margin="5,0,0,0" Padding="7,3"/>
+                        <TextBox x:Name="RosterSearch" Style="{StaticResource SearchField}" Tag="Find a duplicant    Ctrl+F" TextChanged="RosterSearchChanged" ToolTip="Find by name, personality, model or trait (Ctrl+F)"/>
+                    </DockPanel>
                     <Expander Header="Add duplicants" Margin="0,4,0,6">
                     <Border Background="{DynamicResource App.Panel}" BorderBrush="{DynamicResource App.Line}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8">
                         <StackPanel>
@@ -57,7 +61,7 @@
                     </Expander>
                 </StackPanel>
 
-                <ListBox x:Name="RosterList" SelectionChanged="RosterSelectionChanged"/>
+                <ListBox x:Name="RosterList" SelectionChanged="RosterSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Colony roster"/>
             </DockPanel>
         </Border>
 
@@ -67,7 +71,7 @@
         <DockPanel Grid.Column="2" Background="{DynamicResource App.Background}">
             <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="16,12">
                 <DockPanel>
-                    <Expander DockPanel.Dock="Bottom" Header="Duplicant actions" Margin="0,8,0,0">
+                    <Expander DockPanel.Dock="Bottom" Header="Actions for this duplicant" Margin="0,8,0,0">
                         <WrapPanel x:Name="DupeQuickActions" VerticalAlignment="Center"/>
                     </Expander>
                     <StackPanel VerticalAlignment="Center">

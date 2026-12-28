@@ -3,17 +3,17 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid Background="{DynamicResource App.Background}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="460" MinWidth="320"/>
+            <ColumnDefinition Width="0.54*" MinWidth="310"/>
             <ColumnDefinition Width="5"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
         <Border Grid.Column="0" Background="{DynamicResource App.Surface}" Padding="12">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="Colony Lineage &amp; Diff" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                <TextBlock DockPanel.Dock="Top" Text="Save history" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
                 <TextBlock DockPanel.Dock="Top" Foreground="{DynamicResource App.Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
-                           Text="Grouped by colonyGuid, oldest first. Click any snapshot to diff against the previous save, or preview your current unsaved edits."/>
-                <Button x:Name="PreviewEditsBtn" DockPanel.Dock="Top" Content="Preview Current Unsaved Edits vs. Disk" Style="{StaticResource AccentButton}" Margin="0,0,0,10" Click="PreviewUnsavedClick"/>
+                           Text="Saves are grouped by colony, oldest first. Select a save to compare it with the previous one."/>
+                <Button x:Name="PreviewEditsBtn" DockPanel.Dock="Top" Content="Compare edits with disk    Ctrl+Shift+D" Style="{StaticResource AccentButton}" Margin="0,0,0,10" Click="PreviewUnsavedClick"/>
                 <TreeView x:Name="LineageTree" SelectedItemChanged="SelectionChanged"/>
             </DockPanel>
         </Border>
@@ -23,16 +23,15 @@
         <DockPanel Grid.Column="2" Margin="14">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <DockPanel Margin="0,0,0,8">
-                    <Button x:Name="OpenBtn" DockPanel.Dock="Right" Content="Open This Save" Style="{StaticResource AccentButton}" IsEnabled="False" Click="OpenClick" Margin="8,0,0,0"/>
-                    <Button x:Name="CompareCurrentBtn" DockPanel.Dock="Right" Content="Diff vs. Current Open Save" IsEnabled="False" Click="CompareCurrentClick" Margin="8,0,0,0"/>
-                    <TextBlock x:Name="DiffTitle" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Text="Select a save snapshot on the left."/>
+                    <TextBlock x:Name="DiffTitle" DockPanel.Dock="Top" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" Text="Select a save to see changes."/>
+                    <Button x:Name="OpenBtn" DockPanel.Dock="Right" Content="Open selected save" Style="{StaticResource AccentButton}" IsEnabled="False" Click="OpenClick" Margin="8,0,0,0"/>
+                    <Button x:Name="CompareCurrentBtn" DockPanel.Dock="Right" Content="Compare with open save" IsEnabled="False" Click="CompareCurrentClick" Margin="8,0,0,0"/>
                 </DockPanel>
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Left" Text="Filter Diff:" VerticalAlignment="Center" Foreground="{DynamicResource App.Muted}" Margin="0,0,8,0"/>
-                    <TextBox x:Name="DiffFilterBox" TextChanged="DiffFilterChanged"/>
+                    <TextBox x:Name="DiffFilterBox" Style="{StaticResource SearchField}" Tag="Filter changes   Ctrl+F" TextChanged="DiffFilterChanged"/>
                 </DockPanel>
             </StackPanel>
-            <ListBox x:Name="DiffList">
+            <ListBox x:Name="DiffList" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="2,2"/>

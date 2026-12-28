@@ -72,11 +72,16 @@ public partial class MapWorkspace : UserControl
     private void CancelTilePickClick(object sender, RoutedEventArgs e)
     {
         Action? cancel = _tilePickCancel;
+        EndTilePick();
+        cancel?.Invoke();
+    }
+
+    internal void EndTilePick()
+    {
         _tilePickCallback = null;
         Viewport.PickingCoordinates = false;
         _tilePickCancel = null;
         TilePickBanner.Visibility = Visibility.Collapsed;
-        cancel?.Invoke();
     }
 
     public MapWorkspace(StudioSession session)
@@ -89,6 +94,16 @@ public partial class MapWorkspace : UserControl
         _brushRadField = new NumericField(0, 0, 100000, true, "Rad:", "rads", 56);
         _brushGermCount = new NumericField(0, 0, 2_000_000_000, false, "Count:", null, 68) { Margin = new Thickness(6, 0, 0, 0) };
 
+        Viewport.MovePreviewChanged += message =>
+        {
+            PreviewText.Text = message;
+            PreviewBanner.Visibility = message.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        Viewport.HistoryChanged += () =>
+        {
+            UndoButton.IsEnabled = Viewport.CanUndo;
+            RedoButton.IsEnabled = Viewport.CanRedo;
+        };
         BuildToolbar();
         BuildBrushStrip();
         BuildBlueprintStudioPanel();
@@ -170,9 +185,20 @@ public partial class MapWorkspace : UserControl
             (MapToolMode.Replace, "Replace", "Replace all cells of clicked element (R)"),
         ];
 
+        ToolChooser.Items.Add(new ComboBoxItem { Content = "More tools…", Visibility = Visibility.Collapsed });
         foreach ((MapToolMode mode, string label, string tip) in tools)
         {
-            ToolChooser.Items.Add(new ComboBoxItem { Content = label, ToolTip = tip, Tag = mode });
+            if (mode is MapToolMode.Pick or MapToolMode.Paint or MapToolMode.Room or MapToolMode.Excavate)
+            {
+                var shortcut = new RadioButton
+                {
+                    Content = mode == MapToolMode.Pick ? "Select & move" : label, ToolTip = tip, Tag = mode,
+                    Style = (Style)FindResource("CategoryButton"), Margin = new Thickness(0, 0, 3, 0)
+                };
+                shortcut.Click += (_, _) => { SelectTool(mode); Viewport.Focus(); };
+                QuickTools.Children.Add(shortcut);
+            }
+            else ToolChooser.Items.Add(new ComboBoxItem { Content = label, ToolTip = tip, Tag = mode });
         }
 
         SelectTool(MapToolMode.Pick);
@@ -636,7 +662,8 @@ public partial class MapWorkspace : UserControl
     private void SelectTool(MapToolMode mode)
     {
         Viewport.Tool = mode;
-        ToolChooser.SelectedItem = ToolChooser.Items.Cast<ComboBoxItem>().First(i => Equals(i.Tag, mode));
+        foreach (RadioButton shortcut in QuickTools.Children) shortcut.IsChecked = Equals(shortcut.Tag, mode);
+        ToolChooser.SelectedItem = ToolChooser.Items.Cast<ComboBoxItem>().FirstOrDefault(i => Equals(i.Tag, mode)) ?? ToolChooser.Items[0];
         bool paint = mode is not (MapToolMode.Pick or MapToolMode.Stamp or MapToolMode.Copy);
         BrushStrip.Visibility = paint ? Visibility.Visible : Visibility.Collapsed;
         Library.Visibility = mode == MapToolMode.Pick ? Visibility.Collapsed : Visibility.Visible;
@@ -885,7 +912,7 @@ public partial class MapWorkspace : UserControl
 
     }
 
-    private static (int X, int Y) FindHomeCell(ColonySave save, ColonyWorld world)
+    internal static (int X, int Y) FindHomeCell(ColonySave save, ColonyWorld world)
     {
         int ox = ColonyWorlds.WorldOriginX(world);
         int oy = ColonyWorlds.WorldOriginY(world);

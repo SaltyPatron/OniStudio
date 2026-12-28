@@ -20,9 +20,30 @@ public partial class SchedulesWorkspace : UserControl
         _session.DataMutated += Refresh;
     }
 
+    private readonly List<(ScheduleSummary Shift, ScheduleTimelineControl Row)> _rows = [];
+
+    private void FindShifts(object sender, TextChangedEventArgs e) => FilterShifts();
+
+    private void FilterShifts()
+    {
+        string query = ShiftQuery.Text.Trim();
+        int count = 0;
+        foreach (var (shift, row) in _rows)
+        {
+            bool match = shift.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || shift.AssignedDuplicantNames.Any(name => name.Contains(query, StringComparison.CurrentCultureIgnoreCase));
+            row.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            if (match) count++;
+        }
+        ShiftCount.Text = count == 0 ? "No matching shifts" : $"{count} of {_rows.Count} shifts";
+    }
+
     public void Refresh()
     {
         RootPanel.Children.Clear();
+        Palette.Children.Clear();
+        ShiftCount.Text = "";
+        _rows.Clear();
         if (_session.Save == null)
         {
             var empty = new TextBlock { Text = "Open a save file to manage schedules and priorities." };
@@ -77,8 +98,8 @@ public partial class SchedulesWorkspace : UserControl
         RootPanel.Children.Add(new SectionCard("Shift and priority tools", null, actionWrap, collapsed: true));
 
         // 2. Interactive Paintable Timelines
-        var paletteHeader = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-        var brushLbl = new TextBlock { Text = "Block Brush:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var paletteHeader = Palette;
+        var brushLbl = new TextBlock { Text = "Paint", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         brushLbl.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
         paletteHeader.Children.Add(brushLbl);
 
@@ -130,7 +151,7 @@ public partial class SchedulesWorkspace : UserControl
         foreach (ScheduleSummary s in schedules)
         {
             ScheduleSummary captured = s;
-            list.Children.Add(new ScheduleTimelineControl(
+            var timeline = new ScheduleTimelineControl(
                 captured,
                 () => _activeBlockBrush,
                 (hour, group) =>
@@ -157,13 +178,15 @@ public partial class SchedulesWorkspace : UserControl
                             _session.NotifyMutated($"Deleted shift '{captured.Name}'.");
                         }
                     }
-                    : null));
+                    : null);
+            _rows.Add((s, timeline));
+            list.Children.Add(timeline);
         }
 
         RootPanel.Children.Add(new SectionCard(
-            $"Interactive Colony Schedules ({schedules.Count} shifts, {allDupes.Count} Duplicants)",
-            "Pick a block brush above and click or drag across any 24-hour shift bar to paint blocks. Edit shift names or move Duplicants inline.",
-            list,
-            paletteHeader));
+            $"Daily schedules · {allDupes.Count} duplicants",
+            "Drag across the hours to paint a shift. Use Move Duplicant to change an assignment.",
+            list));
+        FilterShifts();
     }
 }

@@ -12,14 +12,40 @@ public partial class MapWorkspace
 {
     public IReadOnlyList<MapEntityVisual> MapObjects => Viewport.Objects;
 
-    public void ShowRooms() => RightTabs.SelectedItem = RoomsTab;
+    private GridLength _panelWidth = new(385);
+    private int _nudge = 1;
 
-    public void ShowBlueprints() => RightTabs.SelectedItem = BlueprintsTabItem;
+    private void SetPanelVisible(bool visible)
+    {
+        if (visible == (Inspector.Visibility == Visibility.Visible)) return;
+        if (!visible) _panelWidth = InspectorColumn.Width;
+        Inspector.Visibility = PanelSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        InspectorColumn.MinWidth = visible ? 310 : 0;
+        InspectorColumn.Width = visible ? _panelWidth : new GridLength(0);
+        SplitterColumn.Width = new GridLength(visible ? 5 : 0);
+        PanelButton.Content = visible ? "Hide panel" : "Show panel";
+    }
+
+    internal void TogglePanel(object sender, RoutedEventArgs e)
+    {
+        SetPanelVisible(Inspector.Visibility != Visibility.Visible);
+        Viewport.Focus();
+    }
+
+    private void ZoomIn(object sender, RoutedEventArgs e) { Viewport.Zoom(true); Viewport.Focus(); }
+    private void ZoomOut(object sender, RoutedEventArgs e) { Viewport.Zoom(false); Viewport.Focus(); }
+
+    public void ShowRooms() { SetPanelVisible(true); RightTabs.SelectedItem = RoomsTab; }
+
+    public void ShowBlueprints() { SetPanelVisible(true); RightTabs.SelectedItem = BlueprintsTabItem; }
 
     public void ShowObject(GameObjectRecord obj)
     {
+        SetPanelVisible(true);
         SelectTool(MapToolMode.Pick);
+        RightTabs.SelectedIndex = 0;
         Viewport.SelectObject(obj);
+        Viewport.Focus();
     }
 
     private bool HandleMovement(KeyEventArgs e)
@@ -32,7 +58,7 @@ public partial class MapWorkspace
             return true;
         }
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return false;
-        int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 5 : 1;
+        int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 5 : _nudge;
         if (Viewport.Guides is { } plan && _session.World is { } world && e.Key is Key.PageUp or Key.PageDown)
         {
             var bounds = TileBounds.Union(Viewport.Selection.Select(e => e.Bounds));
@@ -82,21 +108,41 @@ public partial class MapWorkspace
         var title = selected.Count == 1 ? first.Label : $"{selected.Count} objects";
         var inspect = new Button { Content = "Inspect", ToolTip = first.Prefab, Margin = new Thickness(6, 0, 0, 0) };
         inspect.Click += (_, _) => _session.InspectRaw(record);
+        int px = (int)Math.Floor(record.X), py = (int)Math.Floor(record.Y);
         var moves = new WrapPanel();
-        Button MoveButton(string caption, int x, int y)
+        _nudge = Math.Min(_nudge, Math.Max(world.Width, world.Height));
+        var step = new NumericField(_nudge, 1, Math.Max(world.Width, world.Height), false, "Step", boxWidth: 42)
+        {
+            Margin = new Thickness(0, 0, 5, 0),
+            ToolTip = "Tiles per arrow press or movement click. Shift+arrow always moves five."
+        };
+        step.ValueChanged += value => _nudge = (int)value;
+        Button MoveButton(string caption, int x, int y, bool nudge = false)
         {
             var button = new Button { Content = caption, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 2, 4, 2),
-                IsEnabled = group.Offset(x, y).Fits(world), ToolTip = $"Move by ({x}, {y})" };
-            button.MouseEnter += (_, _) => Viewport.SetPreview(x, y);
+                VerticalAlignment = VerticalAlignment.Center };
+            int dx = x, dy = y;
+            ToolTipService.SetShowOnDisabled(button, true);
+            void UpdateMove()
+            {
+                dx = nudge ? x * _nudge : x;
+                dy = nudge ? y * _nudge : y;
+                button.IsEnabled = group.Offset(dx, dy).Fits(world);
+                button.ToolTip = (button.IsEnabled ? "" : "Outside asteroid · ") + $"To ({px + dx}, {py + dy}) · offset ({dx:+0;-0;0}, {dy:+0;-0;0})";
+            }
+            UpdateMove();
+            if (nudge) step.ValueChanged += _ => UpdateMove();
+            button.MouseEnter += (_, _) => Viewport.SetPreview(dx, dy);
             button.MouseLeave += (_, _) => Viewport.SetPreview();
-            button.Click += (_, _) => { Viewport.Focus(); Viewport.MovePicked(x, y); };
+            button.Click += (_, _) => { Viewport.Focus(); Viewport.MovePicked(dx, dy); };
             return button;
         }
 
-        moves.Children.Add(MoveButton("←", -1, 0));
-        moves.Children.Add(MoveButton("↑", 0, 1));
-        moves.Children.Add(MoveButton("↓", 0, -1));
-        moves.Children.Add(MoveButton("→", 1, 0));
+        moves.Children.Add(step);
+        moves.Children.Add(MoveButton("←", -1, 0, true));
+        moves.Children.Add(MoveButton("↑", 0, 1, true));
+        moves.Children.Add(MoveButton("↓", 0, -1, true));
+        moves.Children.Add(MoveButton("→", 1, 0, true));
         var clear = new Button { Content = "Deselect", Margin = new Thickness(6, 2, 0, 2) };
         clear.Click += (_, _) => { Viewport.ClearSelection(); RenderInspector(cx, cy); Viewport.Focus(); };
         moves.Children.Add(clear);
@@ -129,7 +175,6 @@ public partial class MapWorkspace
             align.Children.Add(row);
         }
         var coords = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        int px = (int)Math.Floor(record.X), py = (int)Math.Floor(record.Y);
         var xField = new NumericField(px, ColonyWorlds.WorldOriginX(world), ColonyWorlds.WorldOriginX(world) + world.Width - 1, false, "X", boxWidth: 50);
         var yField = new NumericField(py, ColonyWorlds.WorldOriginY(world), ColonyWorlds.WorldOriginY(world) + world.Height - 1, false, "Y", boxWidth: 50);
         var place = new Button { Content = "Move", Margin = new Thickness(4, 0, 0, 0) };
@@ -147,5 +192,5 @@ public partial class MapWorkspace
         InspectorPanel.Children.Add(new SectionCard(title, $"({px}, {py}) · {group.Width}×{group.Height} · Drag or use arrows. Shift moves 5.", panel, inspect));
     }
 
-    private bool _alignOpen;
+    private bool _alignOpen = true;
 }

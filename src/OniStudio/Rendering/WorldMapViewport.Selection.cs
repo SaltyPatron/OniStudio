@@ -10,6 +10,8 @@ public sealed partial class WorldMapViewport
     private readonly List<GameObjectRecord> _picked = [];
     private bool _dragSelection;
     private (int X, int Y)? PreviewMove { get; set; }
+    private bool _previewWarning;
+    public event Action<string>? MovePreviewChanged;
     public bool PickingCoordinates { get; set; }
     public IReadOnlyList<GameObjectRecord> Picked => _picked;
     public IReadOnlyList<MapEntityVisual> Objects => _entities;
@@ -51,7 +53,19 @@ public sealed partial class WorldMapViewport
 
     public void SetPreview(int? x = null, int? y = null)
     {
-        PreviewMove = x.HasValue && y.HasValue ? (x.Value, y.Value) : null;
+        (int X, int Y)? next = x.HasValue && y.HasValue ? (x.Value, y.Value) : null;
+        if (next.HasValue && PreviewMove == next) return;
+        PreviewMove = next;
+        string message = "";
+        _previewWarning = false;
+        if (next is { } offset && _picked.Count != 0)
+        {
+            string warning = CheckMove(Selection, offset.X, offset.Y);
+            _previewWarning = warning.Length != 0;
+            message = $"Move ({offset.X:+0;-0;0}, {offset.Y:+0;-0;0})" +
+                (_previewWarning ? "   ·   " + warning : "");
+        }
+        MovePreviewChanged?.Invoke(message);
         InvalidateVisual();
     }
 
@@ -80,6 +94,14 @@ public sealed partial class WorldMapViewport
         }
     }
 
+    private string CheckMove(List<MapEntityVisual> selected, int dx, int dy)
+    {
+        if (_world == null || selected.Any(e => !e.Bounds.Offset(dx, dy).Fits(_world))) return "Outside asteroid";
+        var buildings = selected.Where(e => e.Layer == EntityLayer.Building)
+            .Select(e => new Placement(e, e.Bounds.Offset(dx, dy))).ToArray();
+        return buildings.Length == 0 ? "" : CheckLayout(buildings);
+    }
+
     public void MovePicked(int dx, int dy)
     {
         SetPreview();
@@ -90,15 +112,13 @@ public sealed partial class WorldMapViewport
             StatusChanged?.Invoke("The selection would cross the asteroid boundary.");
             return;
         }
-        bool overlap = selected.Any(m => m.Layer == EntityLayer.Building && _entities.Any(e =>
-            e.Layer == EntityLayer.Building && e.Record != null && !_picked.Contains(e.Record) &&
-            e.Bounds.Intersects(m.Bounds.Offset(dx, dy))));
+        string warning = CheckMove(selected, dx, dy);
         Remember(ObjectPlacement.Move(_world, selected.Select(e => (e.Record!, e.Bounds)).ToList(), dx, dy));
         RebuildEntities();
         FollowSelection(false);
         PositionsEdited?.Invoke();
         StatusChanged?.Invoke($"Moved {_picked.Count} object(s) by ({dx}, {dy}). " +
-            (overlap ? "Building overlap detected. Check placement or undo." : "Undo with Ctrl+Z."));
+            (warning.Length > 0 ? $"Check placement · {warning}. Ctrl+Z to undo." : "Undo with Ctrl+Z."));
     }
 
     private void DrawSelection(DrawingContext dc, int w, int h)
@@ -115,7 +135,7 @@ public sealed partial class WorldMapViewport
             if (PreviewMove is { } move)
             {
                 var dest = entity.Bounds.Offset(move.X, move.Y);
-                Outline(dest, dest.Fits(_world) ? Colors.Aquamarine : Colors.Tomato);
+                Outline(dest, _previewWarning ? Colors.Tomato : Colors.Aquamarine);
             }
         }
     }

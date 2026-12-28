@@ -32,7 +32,6 @@ public sealed class ScheduleTimelineControl : Border
 
         var topRow = new Grid();
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(225) });
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Left: Editable name + Bionic badge
@@ -85,9 +84,9 @@ public sealed class ScheduleTimelineControl : Border
         topRow.Children.Add(nameStack);
 
         // Middle: Interactive 24-hour paintable block strip
-        var bar = new StackPanel
+        var bar = new System.Windows.Controls.Primitives.UniformGrid
         {
-            Orientation = Orientation.Horizontal,
+            Rows = 1,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 14, 0),
         };
@@ -97,11 +96,12 @@ public sealed class ScheduleTimelineControl : Border
             string group = schedule.Blocks[h];
             var cell = new Border
             {
-                Width = 16,
                 Height = 22,
                 Margin = new Thickness(0, 0, 2, 0),
                 CornerRadius = new CornerRadius(3),
                 Background = BrushFor(group),
+                Child = new TextBlock { Text = hour % 6 == 0 ? hour.ToString("00") : "", FontSize = 10, FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                 Cursor = Cursors.Hand,
                 ToolTip = $"Hour {h:D2}:00 — {FriendlyName(group)} (click or drag to paint)",
             };
@@ -134,7 +134,7 @@ public sealed class ScheduleTimelineControl : Border
         topRow.Children.Add(bar);
 
         // Right: Assign Duplicant picker + Delete button
-        var rightDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        var rightDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) };
         if (onDelete != null)
         {
             var delBtn = new Button { Content = "Delete", Style = (Style)Application.Current.FindResource("DangerButton"), Padding = new Thickness(8, 2, 8, 2), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
@@ -184,10 +184,8 @@ public sealed class ScheduleTimelineControl : Border
         dupesText.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
         rightDock.Children.Add(dupesText);
 
-        Grid.SetColumn(rightDock, 2);
-        topRow.Children.Add(rightDock);
-
         outer.Children.Add(topRow);
+        outer.Children.Add(rightDock);
         Child = outer;
     }
 
@@ -196,7 +194,8 @@ public sealed class ScheduleTimelineControl : Border
         "Hygene" => new SolidColorBrush(Color.FromRgb(68, 178, 224)),
         "Recreation" => new SolidColorBrush(Color.FromRgb(84, 194, 114)),
         "Sleep" => new SolidColorBrush(Color.FromRgb(98, 108, 192)),
-        _ => new SolidColorBrush(Color.FromRgb(224, 152, 68)),
+        "Worktime" => new SolidColorBrush(Color.FromRgb(224, 152, 68)),
+        _ => Brushes.Gray,
     };
 
     public static string FriendlyName(string group) => group switch
@@ -204,6 +203,7 @@ public sealed class ScheduleTimelineControl : Border
         "Hygene" => "Bathtime",
         "Recreation" => "Downtime",
         "Sleep" => "Bedtime",
-        _ => "Work",
+        "Worktime" => "Work",
+        _ => group,
     };
 }

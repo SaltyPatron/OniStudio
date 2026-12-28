@@ -22,7 +22,6 @@ public partial class CatalogWorkspace : UserControl
             Refresh();
         }
         _session.SaveChanged += UpdateGroups;
-        UpdateGroups();
     }
 
     public void Refresh()

@@ -23,13 +23,28 @@ The writer stages and reopens each file, comparing the header and uncompressed b
 
 ## Workspaces
 
-- **Map and terrain** supports dragging, Ctrl-click groups, arrows, Shift+arrow for five cells, percentage alignment, precise coordinates and map undo/redo. Moves translate objects. They leave terrain, wires, pipes and support behind. Check footprints, especially when the installed build lacks size metadata.
+**Overview** opens with your colony, the active asteroid and the destination for Ctrl+S. Pick a task to open its controls. Hover over an unavailable task to see why. Click the map preview to open the asteroid.
+
+| Shortcut | Action |
+| --- | --- |
+| Alt+Home | Return to Overview |
+| Alt+Left or Alt+Right | Go back or forward between workspaces |
+| Ctrl+B | Collapse or expand the sidebar |
+| Ctrl+K | Search tasks, categories, prefabs, duplicants and map objects. Try `Spawn =MushBar` or `Map =Headquarters` for an exact prefab |
+| Ctrl+F | Focus local search or open the section picker. Opens the global finder where there is no local search |
+| F1 | Filter the keyboard reference |
+| F4 on the map | Show or hide the side panel |
+| Ctrl+Shift+D | Review unsaved changes against disk |
+
+- **Map and terrain** supports dragging, Ctrl-click groups, arrows, Shift+arrow for five cells, percentage alignment, precise coordinates and map undo/redo. The Step field controls the arrow keys and movement buttons. Hover over a move to check the destination. Warnings cover detected conflicts such as another building or solid terrain. Moves leave terrain, wires, pipes and support behind. Check footprints, especially when the installed build lacks size metadata.
 - **Rooms** measures the minimum continuous bottom neutronium thickness on the active asteroid. Four interior cells and a floor give a five-cell pitch. Adjust the reference, offset, widths, shaft clearance and doors or use a selected building. PgUp and PgDn snap to levels with guides enabled. The Pod and a selected Ration Box can be centered one level apart. Guides do not excavate or build.
 - **Item Spawner and Resources** distinguish SimHashes from prefab IDs. Food, Ingredients and Medical Supplies are overlapping views. ONI-prefixed filters use game resource categories. Recipe choices share a slot. Changing food identity retains units, temperature, germs and instance ID, so calories can change. Check freshness and prefab-specific behavior after loading.
 - **Duplicants** includes traits, interests, attributes, skills, effects, immunity, diet and bionic controls. Cross-model skills and the recovering-breath tag are experiments. The game can remove tags or reject incompatible traits and equipment. Immunity to a named effect does not confer general invulnerability.
 - **Geysers and vents** can arrange live and queued vents into a row in a separate colony copy. Optional bays alter terrain and backwalls. Inspect foundations, buried objects, existing bases and release pressure. This retains the source world's generation data and events.
 - **Blueprints** are editable experimental layouts. Electrical loads, port alignment, priming, heat transfer and automation need in-game testing. The two-stage heat tap assumes an external heat source and load.
-- **History, schedules, colony settings, raw inspector and catalog** remain available from the sidebar.
+- **Schedules** filters by shift or assigned duplicant. Choose the activity in the top bar and paint hours across a shift. Bulk shift and priority actions affect the colony even when search hides rows.
+- **Colony and world** has a section picker for teleporters, asteroids, difficulty and terrain tools. **Geysers and vents** filters by state or active asteroid. The whole-colony action applies to all geysers regardless of the visible filters.
+- **Save history** compares snapshots and can review edits before saving. **Game catalog** shows installed definitions. **Raw inspector** exposes saved components and templates. Map undo applies only to map edits. Keep a separate copy for other changes.
 
 ### Duplicant skills
 
@@ -46,6 +61,8 @@ The totals cover compatible skills. ONI adds the interest modifier only when its
 For an older Super save, use **Grant Valid Skills** on the roster to fill missing compatible grants. Review excluded IDs in the experimental section. Removing known incompatible skills leaves unrecognized mod IDs alone. The command `dotnet run --project src/OniSave.Probe -- --grant-compatible input.sav new-copy.sav` applies both operations, checks a second application and reload, and creates a new file. Append individual unrecognized IDs only when you intend to remove them.
 
 ### Quantities and equipment
+
+In **Item spawner**, select a category and optionally a subgroup. Enter the amount **per object** and the number of **objects** separately. Check the total and destination in the bottom bar before spawning. **Find stacks** opens the exact prefab in inventory. Use `=FieldRation` for an exact ID or remove the equals sign for a partial search. Select one prefab in inventory and choose **Spawn more** to return to the spawner.
 
 **Objects** sets the number of records to create. **Per object** sets the amount on each record. An item stores `PrimaryElement.Units`. Its prefab supplies kilograms per unit and, for food, kcal per unit. Select a measurement in the spawner or edit selected rows in Resources. The editor offers conversions when the installed definitions provide the factors.
 
@@ -70,6 +87,8 @@ dotnet publish src/OniStudio/OniStudio.csproj -c Release /p:PublishProfile=win-x
 Integration checks use the installed game and local saves when available. A clean CI runner skips those checks. The static site in `web/` describes the downloadable desktop app. To publish the site, select GitHub Actions as the Pages source and manually run the site workflow. It uploads only the web directory. The editor does not run in a web browser.
 
 The optional `--verify-local` probe reserializes discovered local colonies in memory after binding storage. It reports byte mismatches, errors and offline files separately. It never publishes a save.
+
+On Windows, run `pwsh -NoProfile -STA -File tests/Test-OniWorkbench.ps1 -Path <local.sav>` after the Release build. Use a colony with a duplicant, a Printing Pod, a Ration Box and a continuous bottom neutronium boundary on the starting asteroid. The walkthrough assumes the installed catalog includes the Cobalt outfit, Mush Bar, Nutrient Bar and the three supply categories. It exercises WPF controls and reopens edits in memory. Add `-Screenshots artifacts/workbench` to render both layouts locally. These images can contain colony data and game assets. Exclude them from distribution.
 
 ## Optional live control
 

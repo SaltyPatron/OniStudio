@@ -3,7 +3,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <DockPanel Background="{DynamicResource App.Background}">
         <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="14,10">
-            <WrapPanel x:Name="TopBar" VerticalAlignment="Center"/>
+            <StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBox x:Name="Query" Style="{StaticResource SearchField}" Tag="Name, type or ID    Ctrl+F" Width="210" Margin="0,0,12,0"/>
+                    <ComboBox x:Name="State" Width="140" Margin="0,0,12,0" SelectedIndex="0">
+                        <ComboBoxItem Content="All geysers"/>
+                        <ComboBoxItem Content="Buried"/>
+                        <ComboBoxItem Content="Spawned"/>
+                    </ComboBox>
+                    <CheckBox x:Name="ActiveWorld" Content="Active asteroid" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="ResultCount" VerticalAlignment="Center" Foreground="{DynamicResource App.Muted}" Margin="0,0,12,0"/>
+                    <Button x:Name="More" Content="Spawn, align or edit all…" Click="ToggleTools" Padding="9,4"/>
+                </WrapPanel>
+                <WrapPanel x:Name="TopBar" Margin="0,10,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+            </StackPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
             <StackPanel x:Name="ListPanel"/>

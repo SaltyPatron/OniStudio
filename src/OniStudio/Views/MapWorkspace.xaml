@@ -15,10 +15,11 @@
         <Border Grid.Row="0" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="10,8">
             <StackPanel>
                 <WrapPanel VerticalAlignment="Center">
-                    <ComboBox x:Name="ToolChooser" Width="155" Margin="0,0,8,2" ToolTip="Pick an editing tool" SelectionChanged="ChangeTool"/>
-                    <Button Content="Fit" Click="FitWorldClick" Margin="0,0,8,2" Padding="9,4"/>
-                    <Button Content="Undo" Click="UndoClick" Margin="0,0,4,2" Padding="9,4" ToolTip="Undo map edit (Ctrl+Z)"/>
-                    <Button Content="Redo" Click="RedoClick" Margin="0,0,10,2" Padding="9,4" ToolTip="Redo map edit (Ctrl+Y)"/>
+                    <StackPanel Orientation="Horizontal" x:Name="QuickTools" Margin="0,0,6,2"/>
+                    <ComboBox x:Name="ToolChooser" Width="122" Margin="0,0,8,2" ToolTip="All editing tools and shortcuts" SelectionChanged="ChangeTool"/>
+                    <Button x:Name="PanelButton" Click="TogglePanel" Content="Hide panel" Padding="9,4" Margin="0,0,8,2" ToolTip="Toggle the inspector, room guides and blueprints (F4)"/>
+                    <Button x:Name="UndoButton" IsEnabled="False" Content="Undo" Click="UndoClick" Margin="0,0,4,2" Padding="9,4" ToolTip="Undo map edit (Ctrl+Z)"/>
+                    <Button x:Name="RedoButton" IsEnabled="False" Content="Redo" Click="RedoClick" Margin="0,0,10,2" Padding="9,4" ToolTip="Redo map edit (Ctrl+Y)"/>
 
                     <TextBlock Text="Overlay" VerticalAlignment="Center" Margin="0,0,6,2" Foreground="{DynamicResource App.Muted}"/>
                     <ComboBox x:Name="OverlayBox" Width="116" Margin="0,0,10,2" SelectionChanged="OverlayChanged">
@@ -75,14 +76,25 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MinWidth="400"/>
-                <ColumnDefinition Width="5"/>
-                <ColumnDefinition Width="385" MinWidth="310"/>
+                <ColumnDefinition x:Name="SplitterColumn" Width="5"/>
+                <ColumnDefinition x:Name="InspectorColumn" Width="385" MinWidth="310"/>
             </Grid.ColumnDefinitions>
 
             <render:WorldMapViewport x:Name="Viewport" Grid.Column="0"/>
-            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource App.Line}"/>
+            <Border Grid.Column="0" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="12" Padding="3" Background="{DynamicResource App.Surface}" CornerRadius="7">
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="−" Padding="10,4" ToolTip="Zoom out" Click="ZoomOut"/>
+                    <Button Content="Fit" Padding="10,4" Margin="3,0" ToolTip="Fit the entire asteroid" Click="FitWorldClick"/>
+                    <Button Content="+" Padding="10,4" ToolTip="Zoom in" Click="ZoomIn"/>
+                </StackPanel>
+            </Border>
+            <Border x:Name="PreviewBanner" Visibility="Collapsed" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Top"
+                    IsHitTestVisible="False" Background="{DynamicResource App.Surface}" Margin="10" CornerRadius="6" Padding="12,7">
+                <TextBlock x:Name="PreviewText" TextWrapping="Wrap" Foreground="{DynamicResource App.Accent}" FontWeight="SemiBold"/>
+            </Border>
+            <GridSplitter x:Name="PanelSplitter" Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource App.Line}"/>
 
-            <Border Grid.Column="2" Background="{DynamicResource App.Surface}" Padding="6">
+            <Border x:Name="Inspector" Grid.Column="2" Background="{DynamicResource App.Surface}" Padding="6">
                 <TabControl x:Name="RightTabs" Background="{DynamicResource App.Surface}" BorderThickness="0">
                     <TabItem Header="Inspector">
                         <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" Padding="4,8,4,4">
@@ -112,19 +124,7 @@
                                         <ColumnDefinition Width="138"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid Grid.Column="0">
-                                        <TextBox x:Name="BlueprintSearchBox" TextChanged="BlueprintFilterChanged" ToolTip="Filter blueprints by name, category, or function"/>
-                                        <TextBlock Text="Search blueprints…" IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource App.Muted}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Text, ElementName=BlueprintSearchBox}" Value="">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
+                                        <TextBox x:Name="BlueprintSearchBox" Style="{StaticResource SearchField}" Tag="Find a blueprint   Ctrl+F" TextChanged="BlueprintFilterChanged" ToolTip="Filter blueprints by name, category, or function"/>
                                     </Grid>
                                     <ComboBox x:Name="BlueprintCategoryBox" Grid.Column="2" SelectionChanged="BlueprintFilterChanged"/>
                                 </Grid>
@@ -163,7 +163,7 @@
             <DockPanel>
                 <TextBlock x:Name="HintText" DockPanel.Dock="Right" Foreground="{DynamicResource App.Muted}"
                            Text="Wheel to zoom   ·   Right-drag to pan   ·   Ctrl+click to group"/>
-                <TextBlock x:Name="HudText" Foreground="{DynamicResource App.Text}" Text="Hover or click any cell."/>
+                <TextBlock x:Name="HudText" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource App.Text}" Text="Hover or click any cell."/>
             </DockPanel>
         </Border>
     </Grid>

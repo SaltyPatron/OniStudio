@@ -18,8 +18,21 @@ public partial class WorldWorkspace : UserControl
         _session.SaveChanged += Refresh;
     }
 
+    private void ReturnToTop(object sender, RoutedEventArgs e) => Page.ScrollToTop();
+
+    private void JumpToSection(object sender, SelectionChangedEventArgs e)
+    {
+        if (Sections.SelectedItem is not SectionCard card) return;
+        if (card.Child is Expander expander) expander.IsExpanded = true;
+        Page.UpdateLayout();
+        Page.ScrollToVerticalOffset(card.TranslatePoint(new Point(), RootPanel).Y);
+        Sections.SelectedIndex = -1;
+    }
+
     public void Refresh()
     {
+        Sections.ItemsSource = null;
+        Scope.Text = _session.World is { } current ? $"Active asteroid · {current.Name}   /   {current.Width} × {current.Height}" : "";
         RootPanel.Children.Clear();
         if (_session.Save == null)
         {
@@ -291,5 +304,6 @@ public partial class WorldWorkspace : UserControl
 
             RootPanel.Children.Add(new SectionCard("Colony Difficulty & Custom Game Settings", "Includes the debugWasUsed setting.", grid, collapsed: true));
         }
+        Sections.ItemsSource = RootPanel.Children.OfType<SectionCard>().ToArray();
     }
 }

@@ -22,6 +22,27 @@ public partial class ResourcesWorkspace
     private readonly SearchablePicker _foodTarget = new(260);
     private readonly Button _replaceFood = new() { Content = "Replace selected food", Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
 
+    public event Action<string>? SpawnMore;
+
+    public void ShowStacks(string prefab)
+    {
+        TabItems.IsSelected = true;
+        ItemGroup.SelectedIndex = ItemLocation.SelectedIndex = 0;
+        ItemQuery.Text = "=" + prefab;
+        if (ItemStacks.Items.Count > 0) ItemStacks.SelectedIndex = 0;
+    }
+
+    private void ResetItemFilters(object sender, RoutedEventArgs e)
+    {
+        ItemGroup.SelectedIndex = ItemLocation.SelectedIndex = 0;
+        ItemQuery.Clear();
+    }
+
+    private void SpawnMoreClick(object sender, RoutedEventArgs e)
+    {
+        if (ItemStacks.SelectedItem is ItemRow row) SpawnMore?.Invoke(row.Item.Id);
+    }
+
     private void InitializeItems()
     {
         ItemLocation.ItemsSource = new[] { "All locations", "Loose", "Stored", "Pockets", "Assigned", "Worn" };
@@ -38,6 +59,7 @@ public partial class ResourcesWorkspace
                 ItemStacks.SelectedItems.Cast<ItemRow>().All(row => row.Prefab.Food != null && row.Material == "Creature");
             ReplaceBar.Visibility = _replaceFood.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             var selected = ItemStacks.SelectedItems.Cast<ItemRow>().ToArray();
+            SpawnMoreButton.IsEnabled = selected.Length > 0 && selected.All(r => r.Item.Id == selected[0].Item.Id);
             StackActions.Visibility = Visibility.Collapsed;
             if (selected.Length == 0 || selected.Any(r => r.Amount == null)) return;
             var modes = new List<string> { "Units" };
@@ -128,9 +150,11 @@ public partial class ResourcesWorkspace
         var rows = _stacks.Where(row =>
             (ItemGroup.SelectedIndex <= 0 || _session.Items.Matches(row.Item.Id, (string)ItemGroup.SelectedItem)) &&
             (ItemLocation.SelectedIndex <= 0 || row.Item.Location == (string)ItemLocation.SelectedItem) &&
-            (query.Length == 0 || $"{row.Label} {row.Item.Id} {row.Item.Owner}".Contains(query, StringComparison.OrdinalIgnoreCase)))
+            (query.StartsWith('=') ? row.Item.Id.Equals(query[1..], StringComparison.OrdinalIgnoreCase) :
+                query.Length == 0 || $"{row.Label} {row.Item.Id} {row.Item.Owner}".Contains(query, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(row => row.Label).ToList();
         ItemStacks.ItemsSource = rows;
+        ItemEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ItemTotal.Text = $"{rows.Count:N0} {(rows.Count == 1 ? "stack" : "stacks")} · {rows.Sum(row => (double)(row.Kcal ?? 0)):N0} kcal";
     }
 
