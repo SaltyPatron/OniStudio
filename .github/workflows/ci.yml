@@ -5,13 +5,26 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      self_hosted:
+        description: 'Use the dedicated disposable OniStudio Windows runner for this reviewed revision'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
-    runs-on: windows-latest
+    # PRs and pushes always use GitHub-hosted workers. A manual dispatch can opt in.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.self_hosted && fromJSON('["self-hosted","Windows","X64","oni-studio"]') || 'windows-latest' }}
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4

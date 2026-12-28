@@ -26,6 +26,21 @@ The MCP build works without ONI. Use `& ./src/OniStudio.Mcp/package.ps1` for jus
 $serverVersion = ([xml](Get-Content src/OniStudio.Mcp/OniStudio.Mcp.csproj -Raw)).Project.PropertyGroup.Version
 $modVersion = ((Select-String -Path src/OniStudio.LiveMod/mod_info.yaml -Pattern '^version: (.+) missing, duplicate, empty and unexpected entries. They inspect the mod metadata for the development loader and compare every shared file in the combined bundle to the standalone archives.
 
+## Run on a Windows host
+
+For an on-demand check outside GitHub Actions, review the source and run the following in a clean checkout on Windows with PowerShell 7.4 or newer. Pass one or more local test colonies to exercise the editor.
+
+```powershell
+$commit = git rev-parse HEAD
+& ./tests/Invoke-OniWindowsCheck.ps1 -Commit $commit -WorkbenchSave $firstColony,$secondColony
+```
+
+The script checks out that exact local commit in a fresh directory under `artifacts`, runs the tests, checks both packages and runs the requested WPF walkthroughs. The result includes the checkout and ZIP paths. The test report and colony data stay local. Check the skip count when the game or a suitable save is unavailable.
+
+After pushing the reviewed commit, add `-ReportToGitHub` to send a separate `oni-studio/windows-local` commit status through the authenticated GitHub CLI. It reports the test and walkthrough counts and package result. The GitHub Actions result remains independent. Do not run unreviewed contributor code on a machine with personal files or credentials.
+
+For a registered Actions runner, the manual **CI** workflow can target a dedicated disposable runner with the `self-hosted`, `Windows`, `X64` and `oni-studio` labels. The runner must be available to this repository. Pull requests and pushes in this workflow continue to use GitHub-hosted workers. GitHub must first accept the job for dispatch.
+
 ## Exercise the actual downloads
 
 For a local filesystem check, run `& ./tests/Test-OniUpgrade.ps1 -PreviousMod $previous -Bundle $bundle` with a previous standalone mod ZIP and the new trusted local bundle. This uses a new temporary mods directory under `artifacts` and runs the bundled installer. Check the game lifecycle separately.
