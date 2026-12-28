@@ -1,6 +1,10 @@
 # Oni Studio
 
-Three Windows tools for Oxygen Not Included share this repository. Each reads data from your installation or the running game. Keep game files, caches, saves, recordings and generated sprites out of release packages.
+Oni Studio is a portable Windows x64 save editor for Oxygen Not Included. It reads definitions and artwork from your installed game. You can edit a colony offline without installing a mod, setting up an AI client or uploading a save.
+
+**[Find the editor ZIP on GitHub Releases](https://github.com/SaltyPatron/OniStudio/releases)** · [Preview notes](docs/releases/v1.1.0-preview.md) · [Report a problem](https://github.com/SaltyPatron/OniStudio/issues/new/choose) · [Roadmap](https://github.com/SaltyPatron/OniStudio/issues/1)
+
+Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page. Until the preview appears there, the [latest stable release](https://github.com/SaltyPatron/OniStudio/releases/latest) has an earlier feature set. The Live mod and MCP server are separate projects in development.
 
 | Tool | What it does | What you need |
 | --- | --- | --- |
@@ -12,11 +16,11 @@ For live AI play, the **OniStudioLiveTools** bundle contains the mod and the ser
 
 ## Start with a copy
 
-Download the portable ZIP from [GitHub Releases](https://github.com/SaltyPatron/OniStudio/releases/latest), extract it and run `OniStudio.exe`. A SHA-256 checksum verifies file contents. The current source may include features ahead of the latest release. Set `ONI_INSTALL` to a trusted local game folder if discovery misses your installation.
+Extract the portable ZIP and run `OniStudio.exe`. Compare the ZIP and executable hashes with `SHA256SUMS.txt` from the same release. Set `ONI_INSTALL` to a trusted local game folder if discovery misses your installation.
 
 1. Open a spare colony using Ctrl+O. Keep an independent original, especially when using cloud sync.
 2. Use Ctrl+K to find a workspace, prefab, building or duplicant. Ctrl+Shift+D compares current edits with disk. The summary covers recognized fields. It cannot explain every raw component change.
-3. Ctrl+S creates a numbered `.edited.sav` when starting from a regular save. An already edited file can be replaced. Ctrl+N writes a separate file copy. Enable automatic backups in Settings for replacements.
+3. Ctrl+S creates a numbered `.edited.sav` when starting from a regular save. An already edited file can be replaced. Use Ctrl+Shift+S to choose a new name. Ctrl+N writes a separate file copy. Enable automatic backups in Settings for replacements.
 4. Load the copy in ONI with the same mods and DLC. Check the colony, advance the simulation and save again before using it as your primary colony.
 
 The writer stages and reopens each file, comparing the header and uncompressed body. An unchanged body reuses the original compressed stream. Skill cleanup and map reveal require explicit edits. A readable file can still contain invalid game state.
@@ -95,6 +99,8 @@ dotnet publish src/OniStudio/OniStudio.csproj -c Release /p:PublishProfile=win-x
 ```
 
 Integration checks use the installed game and local saves when available. A clean CI runner skips those checks. The static site in `web/` describes the downloadable desktop app. To publish the site, select GitHub Actions as the Pages source and manually run the site workflow. It uploads only the web directory. The editor does not run in a web browser.
+
+For release packaging and independent editor, mod and server checks, see [Releasing](docs/releasing.md).
 
 The optional `--verify-local` probe reserializes discovered local colonies in memory after binding storage. It reports byte mismatches, errors and offline files separately. It never publishes a save.
 

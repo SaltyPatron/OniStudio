@@ -1,0 +1,44 @@
+name: Report a problem
+description: Help reproduce a save, editor or gameplay issue.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        GitHub issues are public. Keep your original save. Omit personal paths, API keys, game files, saves and raw logs.
+  - type: dropdown
+    id: product
+    attributes:
+      label: Which part is affected?
+      options:
+        - Oni Studio editor
+        - Live mod
+        - MCP server
+        - Replay player
+        - Download or installation
+        - Unsure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tool version or commit
+      description: Use the ZIP name or commit if known.
+  - type: input
+    id: game
+    attributes:
+      label: ONI build, active DLC and relevant mods
+      description: Mention base game or Spaced Out! and whether the colony uses bionics.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the workspace, action, item ID or command and units if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: What changed? For save edits, did you see it in the editor, on reload, after simulation or after saving again?
+    validations:
+      required: true

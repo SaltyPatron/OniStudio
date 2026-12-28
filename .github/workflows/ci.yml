@@ -26,3 +26,10 @@ jobs:
 
       - name: Test (Release)
         run: dotnet test OniStudio.slnx -c Release --no-build --verbosity normal
+
+      - name: Check standalone editor and MCP packages
+        shell: pwsh
+        run: |
+          $editor = & ./src/OniStudio/package.ps1
+          $server = & ./src/OniStudio.Mcp/package.ps1
+          & ./tests/Test-OniPackages.ps1 -Editor $editor.Zip -EditorChecksums $editor.Checksums -Server $server.FullName

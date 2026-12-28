@@ -2,12 +2,16 @@
 # Inspect the actual ZIP central directory before upload. No extraction or assembly loading.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Server,
+    [string]$Server,
     [string]$Editor,
+    [string]$EditorChecksums,
     [string]$Mod,
     [string]$Bundle
 )
 $ErrorActionPreference = 'Stop'
+if (!$Editor -and !$Server) { throw 'Provide an editor or server archive.' }
+if ($EditorChecksums -and !$Editor) { throw 'Provide the editor ZIP for checksum verification.' }
+if ($Mod -and !$Server) { throw 'Provide the matching standalone MCP archive for the bundle comparison.' }
 if ([bool]$Mod -ne [bool]$Bundle) { throw 'Check the mod and LiveTools bundle together.' }
 
 function Assert-ReleaseMod([IO.Stream]$InputStream) {
@@ -63,9 +67,21 @@ $serverFiles = @(
     'Invoke-OniTool.ps1', 'Measure-OniUsage.ps1', 'Invoke-OniShow.ps1', 'Export-OniReplay.ps1',
     'README.md', 'player.html', 'LICENSE'
 )
-$serverHashes = Read-PackageHashes $Server $serverFiles
+if ($Server) { $serverHashes = Read-PackageHashes $Server $serverFiles }
 if ($Editor) {
-    $null = Read-PackageHashes $Editor @('OniStudio.exe','LICENSE','README.md')
+    $editorHashes = Read-PackageHashes $Editor @('OniStudio.exe','LICENSE','README.md')
+    if ($EditorChecksums) {
+        $expected = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        $expected.Add((Split-Path -Leaf $Editor), (Get-FileHash -LiteralPath $Editor -Algorithm SHA256).Hash)
+        $expected.Add('OniStudio.exe', $editorHashes['OniStudio.exe'])
+        foreach ($line in Get-Content -LiteralPath $EditorChecksums) {
+            if ($line -cnotmatch '^([a-fA-F0-9]{64})  (.+)$' -or !$expected.ContainsKey($Matches[2]) -or
+                $expected[$Matches[2]] -ne $Matches[1]) { throw "Invalid editor checksum entry in $EditorChecksums" }
+            $null = $expected.Remove($Matches[2])
+        }
+        if ($expected.Count) { throw "Missing editor digest for $($expected.Keys -join ', ')" }
+        Write-Host 'Verified the ZIP and embedded editor executable against the release checksums.'
+    }
 }
 if ($Mod) {
     $modFiles = 'OniStudioLive/OniStudioLive.dll', 'OniStudioLive/mod.yaml', 'OniStudioLive/mod_info.yaml'

@@ -32,7 +32,7 @@
         <h1>Build your Oxygen Not Included colony your way</h1>
         <p class="lead">
           Plan floors from the neutronium boundary, move the Printing Pod or stock the pantry.
-          Connect a local AI client to play the colony and record what happens.
+          Use the offline Windows editor with your installed game. Keep your original save and test edits on a copy.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#tools">Choose your tools</a>
@@ -48,7 +48,7 @@
     <section id="tools">
       <div class="wrap">
         <h2>Which tools do you need?</h2>
-        <p class="section-sub">The editor works on its own. For live AI play, use the mod and the MCP server together. The LiveTools bundle includes both.</p>
+        <p class="section-sub">The editor works on its own. Live and MCP are separate experiments for controlling the running game. Their source and setup guides are available independently.</p>
         <div class="grid-3">
           <article class="card">
             <span class="pill">Save editor</span>
@@ -57,13 +57,13 @@
             <a href="#install">Get the portable editor</a>
           </article>
           <article class="card">
-            <span class="pill">In-game mod</span>
+            <span class="pill">Experimental mod</span>
             <h3>Oni Studio Live</h3>
             <p>Run orders, watch for trouble and record gameplay inside ONI. Press Ctrl+F8 to connect a local client.</p>
             <a href="https://github.com/SaltyPatron/OniStudio/tree/main/src/OniStudio.LiveMod">Set up the mod</a>
           </article>
           <article class="card">
-            <span class="pill">AI integration</span>
+            <span class="pill">Experimental AI integration</span>
             <h3>Oni Studio MCP</h3>
             <p>Give an AI client access to item definitions or a save snapshot. Add the connected mod to play the running colony.</p>
             <a href="https://github.com/SaltyPatron/OniStudio/tree/main/src/OniStudio.Mcp">Configure the MCP server</a>
@@ -97,12 +97,12 @@
           <article class="card">
             <span class="pill">Duplicants &amp; Bionics</span>
             <h3>Skills, effects and appearance</h3>
-            <p>Renders live Duplicant portraits straight from your game's KAnim atlases. Edit skills, traits, attributes, vitals, full blueprint wardrobe, and Bionic Duplicant booster slots with live filter-as-you-type search.</p>
+            <p>Set interests, learn or grant a skill, inspect trait restrictions and change clothes independently of personality. Check personal priorities against ONI’s chore definitions.</p>
           </article>
           <article class="card">
             <span class="pill">Colony Ops</span>
-            <h3>Geysers, Schedules, Resources &amp; Cluster</h3>
-            <p>Live g/s &amp; kg/cycle geyser calculator with Map Tile-Pick, click-and-drag 24h schedule painter, full world/debris/storage resource audit, bulk conduit flush &amp; material swap, critter egg incubator, and Spaced Out! asteroid manager.</p>
+            <h3>Shifts, priorities and alarms</h3>
+            <p>Silence every shift at once or enable individual alarms. Paint multi-cycle schedules and preview up to 24 staggered shifts, including bedtime before downtime.</p>
           </article>
           <article class="card">
             <span class="pill">Safety First</span>
@@ -130,18 +130,18 @@
       <div class="wrap">
         <h2>Download and verify the editor</h2>
         <p class="section-sub">
-          Single-file self-contained Windows x64 portable executable &mdash; no installer, no .NET runtime download required, no telemetry.
+          The Windows x64 ZIP includes the editor, README and license. The editor bundles its .NET runtime and reads ONI data from your installation.
         </p>
         <div class="grid-3">
           <div class="card">
             <h3>1. Download Release</h3>
-            <p style="margin-bottom: 14px;">Grab the latest portable ZIP from <a href="https://github.com/SaltyPatron/OniStudio/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>:</p>
-            <p><code>OniStudio-v…-win-x64-portable.zip</code></p>
+            <p style="margin-bottom: 14px;">Find the preview on <a href="https://github.com/SaltyPatron/OniStudio/releases" target="_blank" rel="noopener">GitHub Releases</a>. The <a href="https://github.com/SaltyPatron/OniStudio/releases/latest">latest stable version</a> may have fewer features.</p>
+            <p><code>OniStudio-v1.1.0-preview-win-x64-portable.zip</code></p>
             <p style="margin-top: 10px;">Unzip anywhere and double-click <code>OniStudio.exe</code>. It automatically detects your Steam/Epic ONI install and saves folder.</p>
           </div>
           <div class="card">
             <h3>2. Verify SHA-256 Checksum</h3>
-            <p style="margin-bottom: 10px;">Compare against <code>SHA256SUMS.txt</code> from the release:</p>
+            <p style="margin-bottom: 10px;">Compare the executable hash with its entry in <code>SHA256SUMS.txt</code> from the same release.</p>
             <pre>Get-FileHash .\OniStudio.exe -Algorithm SHA256</pre>
           </div>
           <div class="card">
