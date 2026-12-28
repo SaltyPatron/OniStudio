@@ -12,6 +12,8 @@ namespace OniStudio.Controls;
 /// </summary>
 public sealed class ScheduleTimelineControl : Border
 {
+    public CheckBox AlarmToggle { get; } = new() { Content = "Alarm", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0) };
+
     public ScheduleTimelineControl(
         ScheduleSummary schedule,
         Func<string> activeBrushGroup,
@@ -19,7 +21,8 @@ public sealed class ScheduleTimelineControl : Border
         Action<string>? onRenamed = null,
         IReadOnlyList<(int InstanceId, string Name)>? allDuplicants = null,
         Action<int>? onAssignDuplicant = null,
-        Action? onDelete = null)
+        Action? onDelete = null,
+        Action<bool>? onAlarmChanged = null)
     {
         SetResourceReference(BackgroundProperty, "App.Inset");
         SetResourceReference(BorderBrushProperty, "App.Line");
@@ -86,7 +89,7 @@ public sealed class ScheduleTimelineControl : Border
         // Middle: Interactive 24-hour paintable block strip
         var bar = new System.Windows.Controls.Primitives.UniformGrid
         {
-            Rows = 1,
+            Columns = 24,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 14, 0),
         };
@@ -94,24 +97,27 @@ public sealed class ScheduleTimelineControl : Border
         {
             int hour = h;
             string group = schedule.Blocks[h];
+            string tip = (schedule.Blocks.Count > 24 ? $"Cycle {hour / 24 + 1} · " : "") + $"{hour % 24:D2}:00";
             var cell = new Border
             {
                 Height = 22,
-                Margin = new Thickness(0, 0, 2, 0),
+                Margin = new Thickness(0, 1, 2, 1),
                 CornerRadius = new CornerRadius(3),
                 Background = BrushFor(group),
-                Child = new TextBlock { Text = hour % 6 == 0 ? hour.ToString("00") : "", FontSize = 10, FontWeight = FontWeights.Bold,
+                Child = new TextBlock { Text = hour % 6 == 0 ? (hour % 24).ToString("00") : "", FontSize = 10, FontWeight = FontWeights.Bold,
                     Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                 Cursor = Cursors.Hand,
-                ToolTip = $"Hour {h:D2}:00 — {FriendlyName(group)} (click or drag to paint)",
+                ToolTip = $"{tip} · {FriendlyName(group)} (click or drag to paint)",
             };
 
             void PaintCell()
             {
                 string next = activeBrushGroup();
-                cell.Background = BrushFor(next);
-                cell.ToolTip = $"Hour {hour:D2}:00 — {FriendlyName(next)} (click or drag to paint)";
+                if (schedule.Blocks[hour] == next) return;
                 onBlockPainted(hour, next);
+                schedule.Blocks[hour] = next;
+                cell.Background = BrushFor(next);
+                cell.ToolTip = $"{tip} · {FriendlyName(next)} (click or drag to paint)";
             }
 
             cell.MouseLeftButtonDown += (_, e) =>
@@ -170,6 +176,17 @@ public sealed class ScheduleTimelineControl : Border
                 rightDock.Children.Add(assignPicker);
             }
         }
+
+        AlarmToggle.IsChecked = schedule.AlarmEnabled;
+        AlarmToggle.IsEnabled = schedule.AlarmEnabled.HasValue && onAlarmChanged != null;
+        AlarmToggle.ToolTip = schedule.AlarmEnabled.HasValue
+            ? "Play this shift's sound when entering or leaving a Work block. The timetable stays the same."
+            : "This save has no alarm flag for this shift.";
+        ToolTipService.SetShowOnDisabled(AlarmToggle, true);
+        System.Windows.Automation.AutomationProperties.SetName(AlarmToggle, $"Alarm for {schedule.Name}");
+        AlarmToggle.Click += (_, _) => onAlarmChanged?.Invoke(AlarmToggle.IsChecked == true);
+        DockPanel.SetDock(AlarmToggle, Dock.Right);
+        rightDock.Children.Add(AlarmToggle);
 
         string assigned = schedule.AssignedDuplicantNames.Count == 0
             ? "No Duplicants assigned"

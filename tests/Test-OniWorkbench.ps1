@@ -156,6 +156,19 @@ try {
     Open-Task 'Skills & interests'
     Assert-Editor ($roster.Items.Count -eq $total -and $dupes.FindName('TabSkills').IsSelected) 'Filtered roster prevented task navigation.'
     Measure-View 'skills'
+    Open-WorkArea 'Overview'
+    Open-Task 'Work priorities'
+    Measure-View 'priorities'
+    $priorityButton = Find-Control $dupes.FindName('PrioritiesPanel') ([Windows.Controls.Button]) 'All work ↑↑'
+    $prior = [OniSave.Studio.ScheduleService]::GetChorePriorities($roster.SelectedItem.Tag, $session.Catalog)
+    Invoke-Click $priorityButton
+    $raised = [OniSave.Studio.ScheduleService]::GetChorePriorities($roster.SelectedItem.Tag, $session.Catalog)
+    Assert-Editor ($raised.Count -gt 0) 'No work groups found.'
+    for ($i = 0; $i -lt $raised.Count; $i++) {
+        $group = $session.Catalog.ChoreDefinitions[$raised[$i].Item1]
+        $expected = if ($group.UserPrioritizable) { 5 } else { $prior[$i].Item2 }
+        Assert-Editor ($raised[$i].Item2 -eq $expected) "Unexpected change for $($group.Id)"
+    }
     $dupes.FindName('TabSuper').IsSelected = $true
     Measure-View
     $super = $dupes.FindName('SuperPanel')
@@ -246,6 +259,41 @@ try {
     }
     Assert-Editor ($diff.Items[0] -like 'Save data changed*') "Missing disk comparison $($diff.Items[0])"
     Measure-View 'review'
+    Open-WorkArea 'Schedules'
+    $shifts = Get-FieldValue $window '_schedulesView'
+    $initialShifts = [OniSave.Studio.ScheduleService]::GetSchedules($session.Save)
+    if ($shifts.FindName('EnableAlarms').IsEnabled) { Invoke-Click $shifts.FindName('EnableAlarms') }
+    Assert-Editor (!($initialShifts | Where-Object { !$_.AlarmEnabled })) 'Enable all missed a shift.'
+    $shifts.FindName('ShiftQuery').Text = [Guid]::NewGuid().ToString()
+    Invoke-Click $shifts.FindName('MuteAlarms')
+    $shifts.FindName('ShiftQuery').Clear()
+    Measure-View 'muted-shifts'
+    Assert-Editor (!($initialShifts | Where-Object AlarmEnabled)) 'Mute all missed a filtered shift.'
+    $timeline = Find-Control $shifts.FindName('RootPanel') ([OniStudio.Controls.ScheduleTimelineControl])
+    $alarm = $timeline.AlarmToggle
+    Assert-Editor ($alarm.IsEnabled -and !$alarm.IsChecked) 'Alarm checkbox out of sync.'
+    $alarm.GetType().GetMethod('OnClick', $binding).Invoke($alarm, $null)
+    $roundTrip = [OniSave.Studio.ScheduleService]::GetSchedules([OniSave.Save.ColonySave]::Load($session.Save.Write()))
+    Assert-Editor ($roundTrip[0].AlarmEnabled -and @($roundTrip | Where-Object AlarmEnabled).Count -eq 1) 'Wrong alarm selection after reopen.'
+    Assert-Editor ($shifts.FindName('AlarmCount').Text -like '* 1 of *') 'Alarm total did not update.'
+    Invoke-Click $shifts.FindName('MuteAlarms')
+    $shifts.OpenBuilder(24)
+    Measure-View
+    $pattern = Find-Control $shifts.FindName('RootPanel') ([Windows.Controls.ComboBox])
+    $pattern.SelectedItem = $pattern.Items | Where-Object Tag -eq 'SleepThenBreak'
+    Measure-View 'shift-builder'
+    Invoke-Click (Find-Control $shifts.FindName('RootPanel') ([Windows.Controls.Button]) 'Individual priorities')
+    Assert-Editor ($window.FindName('NavDuplicants').IsChecked -and $dupes.FindName('TabPriorities').IsSelected) 'Priority link failed.'
+    Open-WorkArea 'Schedules'
+    Invoke-Click (Find-Control $shifts.FindName('RootPanel') ([Windows.Controls.Button]) 'Rebuild shifts')
+    $rebuilt = [OniSave.Studio.ScheduleService]::GetSchedules([OniSave.Save.ColonySave]::Load($session.Save.Write()))
+    Assert-Editor ($rebuilt.Count -eq 24 + @($initialShifts | Where-Object IsBionic).Count -and
+        !($rebuilt | Where-Object AlarmEnabled)) 'Wrong shift count or unexpected alarm on rebuild.'
+    for ($i = 0; $i -lt 24; $i++) {
+        $blocks = $rebuilt[$i].Blocks
+        Assert-Editor ($blocks[($i + 23) % 24] -eq 'Sleep' -and $blocks[$i] -eq 'Sleep' -and
+            $blocks[($i + 1) % 24] -eq 'Recreation' -and $blocks[($i + 2) % 24] -eq 'Recreation') "Wrong rest order on shift $i."
+    }
     $window.GetType().GetMethod('FindClick', $binding).Invoke($window, [object[]]@($window, [Windows.RoutedEventArgs]::new()))
     $window.FindName('FindText').Text = 'Spawn MushBar'
     Assert-Editor ($window.FindName('FindResults').SelectedItem.Prefab -ceq 'MushBar') 'Exact ID did not precede partial matches.'

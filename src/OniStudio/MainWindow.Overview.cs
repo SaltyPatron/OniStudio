@@ -48,12 +48,13 @@ public partial class MainWindow
             new("Blueprints & stamps", NavMap, _mapView.ShowBlueprints, map)]);
         yield return ("Edit duplicants", NavDuplicants, [
             Dupe("Skills & interests", _duplicantsView.TabSkills), Dupe("Super presets", _duplicantsView.TabSuper),
-            Dupe("Gear, suits & pockets", _duplicantsView.TabPockets), Dupe("Traits & priorities", _duplicantsView.TabTraits)]);
+            Dupe("Gear, suits & pockets", _duplicantsView.TabPockets), Dupe("Traits & effects", _duplicantsView.TabTraits)]);
         yield return ("Manage supplies", NavSpawner, [
             Items("Food"), Items("Ingredients"), Items("Medical Supplies"),
             new("Edit existing stacks", NavResources, () => _resourcesView.TabItems.IsSelected = true, save)]);
         yield return ("Colony life", NavSchedules, [
-            new("Work schedules", NavSchedules, null, save), Dupe("Identity & appearance", _duplicantsView.TabProfile),
+            new("Work schedules", NavSchedules, null, save), Dupe("Work priorities", _duplicantsView.TabPriorities),
+            Dupe("Identity & appearance", _duplicantsView.TabProfile),
             Dupe("Vitals & attributes", _duplicantsView.TabStats),
             new("Critters", NavResources, () => _resourcesView.TabCritters.IsSelected = true, save)]);
         yield return ("World & utilities", NavWorld, [

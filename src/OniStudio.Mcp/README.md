@@ -37,3 +37,5 @@ With `--save path.sav`, take an instance ID from `save_colony` and pass it to `s
 | `templates` | Actual component schemas, member types, saved summaries and opaque or custom tail sizes |
 
 For live comparisons use `skill_tree`, `attribute_sources`, `booster_slots` and `behavior`. Read-only waits can share a connection with other requests. Match out-of-order replies by ID. See [independent watches](../OniStudio.LiveMod/README.md#wait-for-a-change) for cancellation and lifetime.
+
+Use `schedules` for live timetables, interrupt priorities and alarm flags. Pass selected index and name pairs to [`set_schedule_alarms`](../OniStudio.LiveMod/README.md#inspect-shifts-and-change-alarm-sounds) to change just the sound settings.

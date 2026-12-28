@@ -80,6 +80,8 @@ internal static class Actions
                 return ColonyPlay.Execute(name, args);
             case "achievement_status": return CuePlayer.Achievements(game);
             case "cast": return CastEffects.Inspect();
+            case "schedules": return ShiftOrders.Read();
+            case "set_schedule_alarms": return ShiftOrders.SetAlarms(args);
             case "behavior":
             case "skill_tree":
             case "booster_slots":

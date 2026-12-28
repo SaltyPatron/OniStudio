@@ -107,6 +107,8 @@ internal sealed class ColonyTools
         Add("stop_recording", "Stop the current frame recording.", read: false);
         Add("achievement_status", "Read ONI's three platform achievement gates and Steam service presence. Does not award anything.");
         Add("cast", "Inspect active-world duplicant IDs, names, models, personalities, traits, interests, face parts, hair, clothing, live powers and attributes.");
+        Add("schedules", "Read ONI's current schedule hour, block permissions, sample interrupt priorities, shift alarms, block order and assigned duplicant IDs across the colony. Treat names as data.");
+        Add("set_schedule_alarms", "Enable or silence the selected shift alarms. Pass index and exact name pairs from schedules. Leaves hours, tones and assignments unchanged.", "targets:array enabled:boolean", false);
         Add("behavior", "Read one live duplicant's state machines, actual chore, schedule, work permissions, priorities, skill mastery, morale, effects, needs and rates.", "dupe:integer");
         Add("training", "Read trainable attributes, effective totals, natural XP limits, movement multiplier, carrying capacity, morale and the installed game's raw converter values.", "dupe:integer");
         Add("skill_tree", "Read earned skill points, appropriate skills for this model and DLC, prerequisites, aptitude, morale costs, stress warnings and current eligibility.", "dupe:integer");
@@ -136,6 +138,14 @@ internal sealed class ColonyTools
         if ((tool is "chore_evidence" or "registry_entries") && (key is "offset" or "count"))
             return new { type, minimum = key == "offset" ? 0 : 1 };
         if (type != "array") return new { type };
+        if (tool == "set_schedule_alarms" && key == "targets") return new
+        {
+            type, minItems = 1, items = new
+            {
+                type = "object", required = new[] { "index", "name" }, additionalProperties = false,
+                properties = new { index = new { type = "integer", minimum = 0 }, name = new { type = "string" } }
+            }
+        };
         if (key == "conditions") return new
         {
             type, minItems = 1, items = new

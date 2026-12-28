@@ -43,14 +43,14 @@ public class EffectsContractTests
             .ToDictionary(t => t!["name"]!.GetValue<string>(), t => t!);
         var offline = JsonSerializer.SerializeToNode(new ColonyTools(null, false).List())!.AsArray()
             .Select(t => t!["name"]!.GetValue<string>()).ToHashSet();
-        string[] reads = ["preview_cues", "cast", "cue_status", "achievement_status", "training", "behavior",
+        string[] reads = ["preview_cues", "cast", "cue_status", "achievement_status", "training", "behavior", "schedules",
             "cluster_status", "watch_status", "wait_for_watch", "skill_tree", "routes_to",
             "watch_list", "watch_read", "wait_for_watch_id", "booster_slots", "attribute_sources",
             "dupe_tooltips", "tooltips_at", "hover_text", "diagnostics", "notifications",
             "runtime_inventory", "registry_entries", "prefab_components", "chore_evidence", "chores_at", "diagnostic"];
         string[] writes = ["play_cues", "stop_cues", "set_amount", "set_priority", "set_attribute", "watch_start", "watch_stop",
             "learn_skill", "deconstruct", "watch_create", "watch_forget", "watch_cancel", "grant_skill", "unlearn_skill",
-            "set_interest", "set_skill_experience", "set_skill_points"];
+            "set_interest", "set_skill_experience", "set_skill_points", "set_schedule_alarms"];
         foreach (var name in reads.Concat(writes))
         {
             Assert.DoesNotContain(name, offline);

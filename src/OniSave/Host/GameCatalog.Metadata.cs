@@ -149,13 +149,15 @@ public sealed partial class GameCatalog
     /// <c>RequiredDlcIds</c>, <c>ForbiddenDlcIds</c>, <c>SkillGroup</c>, <c>Hat</c>, <c>Tier</c>, <c>Deprecated</c>),
     /// <see cref="ClothingInfo"/> records, and prefab-to-KAnim sprite mappings straight from <c>Assembly-CSharp.dll</c> IL.
     /// </summary>
-    private static (List<SkillInfo> Skills, List<ClothingInfo> Clothing, Dictionary<string, string> PrefabAnims, List<GeyserTypeSpec> GeyserSpecs, List<string> BionicBoosters) ReadStructuredMetadata(
+    private static (List<SkillInfo> Skills, List<ClothingInfo> Clothing, Dictionary<string, string> PrefabAnims,
+        List<GeyserTypeSpec> GeyserSpecs, List<string> BionicBoosters, List<ChoreInfo> Chores) ReadStructuredMetadata(
         string install,
         Dictionary<string, string> labels,
         Dictionary<string, string> fullStrings)
     {
         var skills = new List<SkillInfo>();
         var grants = new List<(string Trait, string Skill)>();
+        var chores = new ChoreMetadata();
         var clothing = new List<ClothingInfo>();
         var prefabAnims = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var geyserSpecs = new List<GeyserTypeSpec>();
@@ -171,7 +173,7 @@ public sealed partial class GameCatalog
             string asmPath = Path.Combine(install, "OxygenNotIncluded_Data", "Managed", "Assembly-CSharp.dll");
             if (!File.Exists(asmPath))
             {
-                return (skills, clothing, prefabAnims, geyserSpecs, bionicBoosters);
+                throw new FileNotFoundException("Cannot read ONI definitions.", asmPath);
             }
 
             using var stream = File.OpenRead(asmPath);
@@ -201,6 +203,18 @@ public sealed partial class GameCatalog
                     ExtractSkills(reader, pe, td, staticValues, vanilla, false, labels);
                     skills.AddRange(MergeSkillBranches(expansion, vanilla));
                 }
+                else if (meta.FullName is "Database.ChoreGroups" or "Database.SkillGroups")
+                {
+                    foreach (var mh in td.GetMethods())
+                    {
+                        var method = reader.GetMethodDefinition(mh);
+                        if (reader.GetString(method.Name) != ".ctor") continue;
+                        var body = pe.GetMethodBody(method.RelativeVirtualAddress);
+                        var ops = DecodeRichIL(reader, body.GetILReader(), staticValues);
+                        if (meta.FullName == "Database.ChoreGroups") chores.ReadGroups(ops);
+                        else chores.ReadInterests(ops);
+                    }
+                }
                 else if (meta.FullName == "TUNING.TRAITS")
                 {
                     foreach (var mh in td.GetMethods())
@@ -208,7 +222,9 @@ public sealed partial class GameCatalog
                         var method = reader.GetMethodDefinition(mh);
                         if (reader.GetString(method.Name) != ".cctor") continue;
                         var body = pe.GetMethodBody(method.RelativeVirtualAddress);
-                        grants.AddRange(ReadTraitGrants(DecodeRichIL(reader, body.GetILReader(), staticValues)));
+                        var ops = DecodeRichIL(reader, body.GetILReader(), staticValues);
+                        grants.AddRange(ReadTraitTargets(ops, "CreateSkillGrantingTrait"));
+                        chores.ReadRestrictions(ops);
                     }
                 }
                 else if (meta.FullName == "Database.ClothingItems")
@@ -241,26 +257,30 @@ public sealed partial class GameCatalog
             clothing.DistinctBy(c => c.Id, StringComparer.Ordinal).OrderBy(c => c.Category, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal).ToList(),
             prefabAnims,
             geyserSpecs.DistinctBy(g => g.Id, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Id, StringComparer.OrdinalIgnoreCase).ToList(),
-            bionicBoosters.Distinct(StringComparer.Ordinal).OrderBy(b => b, StringComparer.OrdinalIgnoreCase).ToList());
+            bionicBoosters.Distinct(StringComparer.Ordinal).OrderBy(b => b, StringComparer.OrdinalIgnoreCase).ToList(),
+            chores.Finish(fullStrings));
     }
 
-    // The two TraitUtil factory overloads take a literal trait ID, localized
-    // name and description, then one skill ID or a literal array of skill IDs.
-    // Other callbacks and booster grants cannot be inferred from this factory.
-    private static IEnumerable<(string Trait, string Skill)> ReadTraitGrants(List<RichOp> ops)
+    // TraitUtil factories take a literal trait ID, localized name and description,
+    // then a skill or chore ID (or an array of them). Ignore callback arguments.
+    private static IEnumerable<(string Trait, string Target)> ReadTraitTargets(List<RichOp> ops, string factory)
     {
         int start = 0;
         for (int i = 0; i < ops.Count; i++)
         {
-            if (ops[i] is not { Kind: RichKind.Call, DeclaringName: "TraitUtil", MemberName: "CreateSkillGrantingTrait" }) continue;
+            if (ops[i] is not { Kind: RichKind.Call, DeclaringName: "TraitUtil" } || ops[i].MemberName != factory) continue;
+            // Only the attribute-delta overload of CreateTrait ends in a string[] of disabled chores.
+            if (factory == "CreateTrait" && (ops[i].ParamCount != 7 || ops[i - 2].Kind != RichKind.Stelem)) continue;
             int name = ops.FindLastIndex(i, i - start + 1, op => op.MemberName == "NAME");
             if (name <= start || ops[name - 1] is not { Kind: RichKind.PushConst, DeclaringName: null, Value: string trait })
-                throw new InvalidDataException("Unrecognized skill-grant trait constructor.");
-            var granted = ops.GetRange(name + 1, i - name - 1)
+                throw new InvalidDataException("Unrecognized " + factory + " constructor.");
+            int from = factory == "CreateTrait" ? ops.FindLastIndex(i, i - name, op => op.Kind == RichKind.NewArr) : name;
+            if (from < name) throw new InvalidDataException("Missing chore array for " + trait);
+            var targets = ops.GetRange(from + 1, i - from - 1)
                 .Where(op => op.Kind == RichKind.PushConst && op.DeclaringName == null)
                 .Select(op => op.Value).OfType<string>().ToList();
-            if (granted.Count == 0) throw new InvalidDataException("No skill IDs for " + trait);
-            foreach (var id in granted) yield return (trait, id);
+            if (targets.Count == 0) throw new InvalidDataException("Missing " + factory + " targets for " + trait);
+            foreach (var id in targets) yield return (trait, id);
             start = i + 1;
         }
     }

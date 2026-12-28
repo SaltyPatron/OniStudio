@@ -4,7 +4,7 @@ namespace OniSave.Host;
 
 public sealed partial class GameCatalog
 {
-    private const int CacheVersion = 23;
+    private const int CacheVersion = 26;
 
     private static readonly JsonSerializerOptions CacheOptions = new()
     {
@@ -74,7 +74,7 @@ public sealed partial class GameCatalog
                 ValidStarter = p.ValidStarter,
                 Disabled = p.Disabled,
             }).ToList(),
-            ChoreGroups = ChoreGroups.ToList(),
+            ChoreGroups = ChoreDefinitions.Values.ToList(),
             Hats = Hats.ToList(),
             Traits = Traits.Select(t => new TraitFile
             {
@@ -310,7 +310,7 @@ public sealed partial class GameCatalog
         public List<string>? Tags { get; set; }
         public List<string>? Personalities { get; set; }
         public List<PersonalityFile>? PersonalitySpecs { get; set; }
-        public List<string>? ChoreGroups { get; set; }
+        public List<ChoreInfo>? ChoreGroups { get; set; }
         public List<string>? Hats { get; set; }
         public List<TraitFile>? Traits { get; set; }
         public List<string>? Attributes { get; set; }

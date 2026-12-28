@@ -89,5 +89,8 @@ public static class ColonyStudio
     public static void AssignDuplicantToLeastLoadedSchedule(ColonySave save, int dupeInstanceId, bool isBionic = false) => ScheduleService.AssignDuplicantToLeastLoadedSchedule(save, dupeInstanceId, isBionic);
     public static void RemoveDuplicantFromSchedules(ColonySave save, int dupeInstanceId) => ScheduleService.RemoveDuplicantFromSchedules(save, dupeInstanceId);
     public static List<ScheduleSummary> GetSchedules(ColonySave save) => ScheduleService.GetSchedules(save);
+    public static bool SetScheduleAlarm(KObj schedule, bool enabled) => ScheduleService.SetScheduleAlarm(schedule, enabled);
+    public static int SetAllScheduleAlarms(ColonySave save, bool enabled) => ScheduleService.SetAllScheduleAlarms(save, enabled);
+    public static int StaggerSchedules(ColonySave save, int shiftCount, ShiftPattern pattern) => ScheduleService.StaggerSchedules(save, shiftCount, pattern);
     public static int StaggerSchedules(ColonySave save, int shiftCount, bool marathonMode = false) => ScheduleService.StaggerSchedules(save, shiftCount, marathonMode);
 }

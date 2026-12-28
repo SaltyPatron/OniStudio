@@ -194,6 +194,18 @@ Call `preview_cues` or `play_cues` with an integer `seed` and a nonempty `cues` 
 
 A rectangle uses global `x`, `y` and optional `width` and `height`, each defaulting to one cell. Sampling is independent, so several arrivals can overlap. Preview reports current space. A later dig can open it up. Paused cues still run, but newly spawned animations and falling need simulation ticks. These are live cheats. The mod leaves debug and sandbox settings alone. `achievement_status` reads the three game flags and platform service presence. Steam decides whether to grant an achievement.
 
+### Inspect shifts and change alarm sounds
+
+Call `schedules` to read the current hour, allowed activities, sample chore interrupt priorities, and every shift's blocks, current block, alarm setting and assigned duplicant IDs. Compare those permissions with the actual chore in `behavior`. Personal work priorities and interrupt priorities are separate.
+
+For `set_schedule_alarms`, copy the zero-based `index` and exact `name` from each selected shift. For example, if the first shift is named `Day`, send the following arguments.
+
+```json
+{"targets":[{"index":0,"name":"Day"}],"enabled":false}
+```
+
+The mod validates all targets before changing any alarm. Duplicate indices and mismatched names fail the batch. The result includes the number changed and the colony-wide count still enabled. Read `schedules` again to verify. These controls change the live colony. Save in ONI to keep the settings after reload.
+
 ### Inspect a duplicant
 
 `skill_tree` reads available points, prerequisites, aptitude, perks, morale cost and eligibility for the current model and DLC. `learn_skill` takes a numeric `dupe` and a `skill` ID. It spends an earned point and checks the game's mastery conditions again. A stress warning can accompany a legal choice.

@@ -42,9 +42,19 @@ The writer stages and reopens each file, comparing the header and uncompressed b
 - **Duplicants** includes traits, interests, attributes, skills, effects, immunity, diet and bionic controls. Cross-model skills and the recovering-breath tag are experiments. The game can remove tags or reject incompatible traits and equipment. Immunity to a named effect does not confer general invulnerability.
 - **Geysers and vents** can arrange live and queued vents into a row in a separate colony copy. Optional bays alter terrain and backwalls. Inspect foundations, buried objects, existing bases and release pressure. This retains the source world's generation data and events.
 - **Blueprints** are editable experimental layouts. Electrical loads, port alignment, priming, heat transfer and automation need in-game testing. The two-stage heat tap assumes an external heat source and load.
-- **Schedules** filters by shift or assigned duplicant. Choose the activity in the top bar and paint hours across a shift. Bulk shift and priority actions affect the colony even when search hides rows.
+- **Schedules** filters by shift or assigned duplicant. Pick an activity and paint hours across a shift. Each row covers one cycle, so multi-cycle schedules show several rows.
 - **Colony and world** has a section picker for teleporters, asteroids, difficulty and terrain tools. **Geysers and vents** filters by state or active asteroid. The whole-colony action applies to all geysers regardless of the visible filters.
 - **Save history** compares snapshots and can review edits before saving. **Game catalog** shows installed definitions. **Raw inspector** exposes saved components and templates. Map undo applies only to map edits. Keep a separate copy for other changes.
+
+### Shifts, alarms and priorities
+
+New shifts in Oni Studio start muted. Opening an existing save preserves its settings. Check **Alarm** beside a shift to hear its sound. **Mute all** and **Enable all** include hidden shifts. Both leave the timetable, tones and assignments intact.
+
+Expand **Shift and priority tools** to preview the first shift. **Rebuild shifts** replaces daily schedules and reassigns the crew. Pick 1–24 staggered shifts and a pattern. **Sleep first** gives 20 work blocks, two bedtime blocks and two downtime blocks. The first shift sleeps at 23 and 00, then takes downtime at 01 and 02. **Standard** and **Marathon** put downtime before bed.
+
+ONI allows work during downtime. Eating or relaxing can interrupt ordinary work when eligible. Bedtime permits sleep, which can interrupt digging or building. A duplicant may sleep on the floor if a bed is unavailable, or keep sleeping into downtime while recovering stamina. The order affects what the game can select. It cannot guarantee a full break.
+
+**Duplicants → Priorities** shows the attribute linked to each chore, a heart for a matching interest and any trait restriction. Hover for the installed IDs. **Apply automatic work priorities** uses the editor's ranking of trained levels and interests. It skips disabled and trait-blocked work. The explicit **All work** buttons include disabled work. Both leave groups outside ONI's personal work panel alone. Changing a saved Recreation priority does not add break time.
 
 ### Duplicant skills
 

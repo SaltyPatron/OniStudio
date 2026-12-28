@@ -56,7 +56,7 @@
                         <Button Content="Heal All" Click="HealAllClick" Margin="0,0,3,4" Padding="6,4"/>
                         <Button Content="Grant Valid Skills" Click="MasterAllClick" Margin="3,0,0,4" Padding="6,4" ToolTip="Free grants for every duplicant. Also converts learned skills to grants."/>
                         <Button Content="Optimize Priorities" Click="OptimizePrioritiesClick" Margin="0,0,3,0" Padding="6,4"/>
-                        <Button Content="Stagger Shifts" Click="StaggerShiftsClick" Margin="3,0,0,0" Padding="6,4"/>
+                        <Button Content="Stagger shifts…" Click="StaggerShiftsClick" Margin="3,0,0,0" Padding="6,4"/>
                     </UniformGrid>
                     </Expander>
                 </StackPanel>
@@ -107,9 +107,14 @@
                         <StackPanel x:Name="SkillsPanel"/>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem x:Name="TabTraits" Header="Traits &amp; Priorities">
+                <TabItem x:Name="TabTraits" Header="Traits">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
                         <StackPanel x:Name="TraitsPanel"/>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem x:Name="TabPriorities" Header="Priorities">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
+                        <StackPanel x:Name="PrioritiesPanel"/>
                     </ScrollViewer>
                 </TabItem>
                 <TabItem x:Name="TabPockets" Header="Pockets">

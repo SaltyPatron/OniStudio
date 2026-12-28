@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using OniSave.Format;
 using OniSave.Sim;
+using OniSave.Studio;
 
 namespace OniSave.Save;
 
@@ -47,6 +48,7 @@ public static class ColonyDiff
             lines.Add("Templates " + older.Templates.Templates.Count + " -> " + newer.Templates.Templates.Count + ".");
         }
 
+        ScheduleSummaryLines(older, newer, lines);
         Dictionary<int, (string Prefab, GameObjectRecord Object)> before = Index(older);
         Dictionary<int, (string Prefab, GameObjectRecord Object)> after = Index(newer);
         var prefabs = new SortedSet<string>(StringComparer.Ordinal);
@@ -159,6 +161,29 @@ public static class ColonyDiff
 
         SimSummary(older, newer, lines);
         return lines;
+    }
+
+    private static void ScheduleSummaryLines(ColonySave older, ColonySave newer, List<string> lines)
+    {
+        var before = ScheduleService.GetSchedules(older);
+        var after = ScheduleService.GetSchedules(newer);
+        if (before.Count != after.Count) lines.Add($"Schedules {before.Count} → {after.Count}.");
+        int oldOn = before.Count(s => s.AlarmEnabled == true);
+        int newOn = after.Count(s => s.AlarmEnabled == true);
+        if (oldOn != newOn) lines.Add($"Shift alarms enabled {oldOn} → {newOn}.");
+
+        // Compare by position only when the names still match. A rebuild or
+        // deletion can put an unrelated schedule at the same index.
+        for (int i = 0; i < Math.Min(before.Count, after.Count); i++)
+        {
+            var a = before[i];
+            var b = after[i];
+            if (a.Name != b.Name) continue;
+            if (a.AlarmEnabled != b.AlarmEnabled && a.AlarmEnabled.HasValue && b.AlarmEnabled.HasValue)
+                lines.Add($"Shift {i + 1} ({b.Name}) · alarm {(b.AlarmEnabled.Value ? "enabled" : "muted")}.");
+            if (!a.Blocks.SequenceEqual(b.Blocks))
+                lines.Add($"Shift {i + 1} ({b.Name}) · timetable changed.");
+        }
     }
 
     private static string? MinionSentence(GameObjectRecord left, GameObjectRecord right)

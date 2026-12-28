@@ -59,6 +59,18 @@ public partial class MainWindow : Window
             _spawnerView.Browse("All", id);
         };
         _schedulesView = new SchedulesWorkspace(_session);
+        _schedulesView.PrioritiesRequested += () =>
+        {
+            NavDuplicants.IsChecked = true;
+            if (_duplicantsView.RosterList.Items.Count == 0) _duplicantsView.RosterSearch.Clear();
+            _duplicantsView.TabPriorities.IsSelected = true;
+        };
+        _schedulesView.PrioritiesChanged += _duplicantsView.Refresh;
+        _duplicantsView.ShiftBuilderRequested += shifts =>
+        {
+            NavSchedules.IsChecked = true;
+            _schedulesView.OpenBuilder(shifts);
+        };
         _worldView = new WorldWorkspace(_session);
         _geysersView = new GeysersWorkspace(_session);
         _historyView = new HistoryWorkspace(_session);

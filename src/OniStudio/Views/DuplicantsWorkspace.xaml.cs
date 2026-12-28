@@ -170,6 +170,7 @@ public partial class DuplicantsWorkspace : UserControl
         StatsPanel.Children.Clear();
         SkillsPanel.Children.Clear();
         TraitsPanel.Children.Clear();
+        PrioritiesPanel.Children.Clear();
         PocketsPanel.Children.Clear();
 
         if (_session.Save == null || _selected == null)
@@ -216,7 +217,8 @@ public partial class DuplicantsWorkspace : UserControl
         BuildStatsTab(save, dupe, catalog, attrs);
         BuildSkillsTab(save, dupe, catalog, model, validSkills, mastered);
         BuildModifiers(save, dupe, catalog);
-        BuildTraitsTab(save, dupe, catalog, traits);
+        BuildTraitsTab(dupe, catalog, traits);
+        BuildPrioritiesTab(dupe, catalog, traits);
         BuildPocketsTab(save, dupe, pockets);
     }
 
@@ -641,15 +643,18 @@ public partial class DuplicantsWorkspace : UserControl
         StatsPanel.Children.Add(new SectionCard($"Attributes ({attrs.Count})", null, attrRoot));
     }
 
-    private void BuildTraitsTab(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, List<string> traits)
+    private void BuildTraitsTab(GameObjectRecord dupe, GameCatalog catalog, List<string> traits)
     {
         var traitBody = new StackPanel();
         var addBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         IReadOnlyList<GameCatalog.TraitInfo> allowedTraits = catalog.GetTraitsFor(null, _session.ActiveDlcs);
         var grants = catalog.SkillInfos.SelectMany(s => s.GrantingTraits.Select(t => (Trait: t, Skill: s.Id)))
             .ToLookup(pair => pair.Trait, pair => catalog.DisplayOf(pair.Skill));
-        string TraitLabel(string id, string label) =>
-            grants.Contains(id) ? label + " → " + string.Join(", ", grants[id]) : label;
+        var restrictions = catalog.ChoreDefinitions.Values.SelectMany(c => c.DisablingTraits.Select(t => (Trait: t, c.Label)))
+            .ToLookup(pair => pair.Trait, pair => pair.Label);
+        string TraitLabel(string id, string label) => label +
+            (grants.Contains(id) ? " → " + string.Join(", ", grants[id]) : "") +
+            (restrictions.Contains(id) ? " · blocks " + string.Join(", ", restrictions[id]) : "");
         var traitPicker = new SearchablePicker(280);
         traitPicker.SetOptions(allowedTraits.OrderBy(t => t.Group).ThenBy(t => t.Label).Select(t => new PickOption(TraitLabel(t.Id, t.Label), t.Group, t.Id)).ToList());
         var addBtn = new Button { Content = "+ Add Trait", Margin = new Thickness(8, 0, 8, 0) };
@@ -688,44 +693,65 @@ public partial class DuplicantsWorkspace : UserControl
 
         traitBody.Children.Add(pills);
         TraitsPanel.Children.Add(new SectionCard($"Traits ({traits.Count})", "DLC-filtered traits from TUNING.DUPLICANTSTATS.", traitBody));
+    }
 
-        // Chore Priorities with All=Very High and Reset=Standard quick actions
+    private void BuildPrioritiesTab(GameObjectRecord dupe, GameCatalog catalog, List<string> traits)
+    {
         string[] prioLabels = ["✕ Disabled", "↓↓ Very Low", "↓ Low", "— Standard", "↑ High", "↑↑ Very High"];
         List<(string ChoreGroupId, int Priority)> priorities = ScheduleService.GetChorePriorities(dupe, catalog);
         var prioHeader = new StackPanel { Orientation = Orientation.Horizontal };
-        var maxPrioBtn = new Button { Content = "All = ↑↑ Very High", Margin = new Thickness(0, 0, 6, 0) };
+        var maxPrioBtn = new Button { Content = "All work ↑↑", ToolTip = "Includes disabled work. Trait restrictions still apply.", Margin = new Thickness(0, 0, 6, 0) };
         maxPrioBtn.Click += (_, _) =>
         {
-            foreach ((string cg, _) in priorities) ScheduleService.SetChorePriority(dupe, cg, cg == "Recreation" ? 3 : 5); _session.MarkDirty();
+            ScheduleService.SetWorkPriorities(dupe, catalog, 5);
+            _session.MarkDirty();
             RenderSelected();
         };
-        var stdPrioBtn = new Button { Content = "Reset = — Standard" };
+        var stdPrioBtn = new Button { Content = "Reset work", ToolTip = "Set all work to Standard, including disabled work." };
         stdPrioBtn.Click += (_, _) =>
         {
-            foreach ((string cg, _) in priorities) ScheduleService.SetChorePriority(dupe, cg, 3); _session.MarkDirty();
+            ScheduleService.SetWorkPriorities(dupe, catalog, 3);
+            _session.MarkDirty();
             RenderSelected();
         };
         prioHeader.Children.Add(maxPrioBtn);
         prioHeader.Children.Add(stdPrioBtn);
 
         var prioWrap = new WrapPanel();
+        var activeInterests = DuplicantService.GetInterests(dupe, catalog);
         foreach ((string cg, int prio) in priorities)
         {
             string capturedCg = cg;
-            var card = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 8, 8), Width = 250 };
+            var group = catalog.ChoreDefinitions[cg];
+            string[] blocked = group.DisablingTraits.Where(traits.Contains).ToArray();
+            string[] matched = group.Interests.Where(activeInterests.Contains).ToArray();
+            var card = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 8, 8), Width = 268 };
             card.SetResourceReference(Border.BackgroundProperty, "App.Inset");
             card.SetResourceReference(Border.BorderBrushProperty, "App.Line");
             var dock = new DockPanel();
             var box = new ComboBox { Width = 115, ItemsSource = prioLabels, SelectedIndex = Math.Clamp(prio, 0, 5) };
+            card.ToolTip = $"{cg} · {group.Attribute}" +
+                (group.Interests.Length > 0 ? "\nLinked interests · " + string.Join(", ", group.Interests) : "") +
+                (matched.Length > 0 ? "\nActive interests · " + string.Join(", ", matched) : "") +
+                (blocked.Length > 0 ? "\nBlocked by " + string.Join(", ", blocked) + " regardless of the saved priority." : "") +
+                (!group.UserPrioritizable ? "\nAdvanced saved override. ONI omits this group from work priorities. This does not schedule a break." : "");
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) { ScheduleService.SetChorePriority(dupe, capturedCg, box.SelectedIndex); _session.MarkDirty(); } };
             DockPanel.SetDock(box, Dock.Right);
             dock.Children.Add(box);
-            dock.Children.Add(new TextBlock { Text = catalog.LabelOf(capturedCg), VerticalAlignment = VerticalAlignment.Center });
+            var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+            label.Children.Add(new TextBlock { Text = group.Label, TextTrimming = TextTrimming.CharacterEllipsis });
+            var detail = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = blocked.Length > 0 ? "Trait blocks work" : !group.UserPrioritizable ? "Saved override" :
+                    (matched.Length > 0 ? "♥ " : "") + catalog.LabelOf(group.Attribute) };
+            detail.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
+            label.Children.Add(detail);
+            dock.Children.Add(label);
             card.Child = dock;
             prioWrap.Children.Add(card);
         }
 
-        TraitsPanel.Children.Add(new SectionCard($"Chore Priorities ({priorities.Count})", null, prioWrap, prioHeader));
+        PrioritiesPanel.Children.Add(new SectionCard($"Chore priorities ({priorities.Count})",
+            "♥ marks a matching interest. Hover for details. Set bedtime and downtime in Schedules.", prioWrap, prioHeader));
     }
 
     private void BuildPocketsTab(ColonySave save, GameObjectRecord dupe, List<StoredItem> pockets)
@@ -908,12 +934,13 @@ public partial class DuplicantsWorkspace : UserControl
         RenderSelected();
     }
 
+    public event Action<int>? ShiftBuilderRequested;
+
     private void StaggerShiftsClick(object sender, RoutedEventArgs e)
     {
         if (_session.Save == null) return;
         int dupes = DuplicantService.GetDuplicants(_session.Save).Count;
         int shifts = dupes >= 16 ? 8 : dupes >= 8 ? 6 : Math.Max(2, dupes);
-        int created = ScheduleService.StaggerSchedules(_session.Save, shifts, marathonMode: false);
-        _session.NotifyMutated($"Staggered {dupes} Duplicants across {created} shifts.");
+        ShiftBuilderRequested?.Invoke(shifts);
     }
 }
