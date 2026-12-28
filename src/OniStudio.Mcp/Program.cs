@@ -23,6 +23,7 @@ string[] versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 bool initialized = false;
 using var lifetime = new CancellationTokenSource();
 Task? watch = null;
+var waits = new PendingWaits(tools, Send);
 while (Console.ReadLine() is string line)
 {
     JsonNode? id = null;
@@ -39,6 +40,8 @@ while (Console.ReadLine() is string line)
         }
         if (!request.ContainsKey("id"))
         {
+            if (method == "notifications/cancelled" && request["params"]?["requestId"] is JsonValue cancelled)
+                waits.Cancel(cancelled);
             if (method == "notifications/initialized")
             {
                 initialized = true;
@@ -46,7 +49,23 @@ while (Console.ReadLine() is string line)
             }
             continue;
         }
+        waits.Reap();
+        if (id == null || id.GetValueKind() is not (JsonValueKind.String or JsonValueKind.Number))
+        {
+            Send(Error(-32600, "A request ID must be a string or number."));
+            continue;
+        }
+        if (waits.Contains(id))
+        {
+            Send(Error(-32600, "Request ID already has a pending wait."));
+            continue;
+        }
         var p = request["params"]?.AsObject() ?? new JsonObject();
+        if (initialized && method == "tools/call" && p["name"]?.ToString() is string name && Live.IsWait(name))
+        {
+            waits.Start(id, name, p["arguments"]?.AsObject() ?? new());
+            continue;
+        }
         string requested = p["protocolVersion"]?.ToString() ?? "";
         object? result = method switch
         {
@@ -69,6 +88,8 @@ while (Console.ReadLine() is string line)
     catch (JsonException) { Send(Error(-32700, "Invalid JSON")); }
     catch (Exception ex) { Send(Error(-32602, ex.GetBaseException().Message)); }
 }
+// Piped one-shot clients close stdin after sending the request and read until EOF.
+await waits.Drain();
 lifetime.Cancel();
 if (watch != null)
 {

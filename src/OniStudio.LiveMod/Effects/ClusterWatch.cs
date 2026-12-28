@@ -23,6 +23,17 @@ internal sealed class ClusterWatch
         public NotificationType? notificationType;
         public ObjectLayer layer;
         public int? dupe;
+        public Chore chore;
+        public int? driver, lastDriver;
+        public double? firstAssigned;
+        public bool? initialSolid, solid;
+        public string initialElement, element;
+        public object Work() => chore == null ? null : new
+        {
+            index, choreId = chore.id, type = chore.choreType?.Id, firstAssigned, driver, lastDriver,
+            complete = chore.isComplete, registered = chore.provider != null,
+            initialSolid, solid, initialElement, element
+        };
         public double value;
         public int index;
         public bool Match(double v) => op switch { "lte" => v <= value, "gte" => v >= value, _ => v == value };
@@ -40,6 +51,8 @@ internal sealed class ClusterWatch
     private string state = "watching", error;
     private object hit;
     private static ClusterWatch current;
+    private static readonly Dictionary<string, ClusterWatch> independent = new Dictionary<string, ClusterWatch>();
+    private readonly string owner;
 
     internal static IEnumerable<WorldContainer> Worlds() =>
         ClusterManager.Instance.WorldContainers.Where(w => w != null && w.IsDiscovered);
@@ -128,7 +141,8 @@ internal sealed class ClusterWatch
         "metric" or "op" or "value" => true,
         "world" => metric is "unreachable" or "cellStatus" or "diagnostic" or "foodKcal" or "energyJ"
             or "crew" or "minHp" or "minBreath" or "maxStress",
-        "x" or "y" => metric is "unreachable" or "cellStatus",
+        "x" or "y" => metric is "unreachable" or "cellStatus" or "choreComplete" or "choreAssigned" or "choreEnded",
+        "choreId" => metric is "choreComplete" or "choreAssigned" or "choreEnded",
         "layer" => metric == "cellStatus",
         "statusId" => metric is "cellStatus" or "dupeStatus",
         "dupe" => metric is "dupeStatus" or "dupeState",
@@ -138,9 +152,10 @@ internal sealed class ClusterWatch
         _ => false
     };
 
-    private ClusterWatch(Game game, JObject args, string folder)
+    private ClusterWatch(Game game, JObject args, string folder, string owner = null)
     {
         this.game = game;
+        this.owner = owner;
         session = Path.GetFileName(folder);
         signal = Path.Combine(folder, "watch.signal");
         started = GameClock.Instance.GetTimeAsDouble();
@@ -158,6 +173,15 @@ internal sealed class ClusterWatch
             switch (r.metric)
             {
                 case "seconds": case "printing": case "researchIdle":
+                    break;
+                case "choreComplete": case "choreAssigned": case "choreEnded":
+                    r.world = ClusterManager.Instance.activeWorldId;
+                    r.target = Destination(row, r.world.Value);
+                    int choreId = Actions.Int(row, "choreId", int.MinValue, int.MaxValue);
+                    r.chore = ChoreEvidence.Jobs(r.target.Value).SingleOrDefault(c => c.id == choreId)
+                        ?? throw new ArgumentException("Chore no longer registered at this target. Read chores_at.");
+                    r.initialSolid = Grid.Solid[r.target.Value];
+                    r.initialElement = Grid.Element[r.target.Value].id.ToString();
                     break;
                 case "diagnostic":
                     r.diagnosticId = Required(row, "diagnosticId");
@@ -206,6 +230,23 @@ internal sealed class ClusterWatch
         if (r.metric == "seconds") return now;
         if (r.metric == "printing") return Immigration.Instance.ImmigrantsAvailable ? 1 : 0;
         if (r.metric == "researchIdle") return Research.Instance.GetActiveResearch() == null ? 1 : 0;
+        if (r.chore != null)
+        {
+            var driver = r.chore.driver;
+            var previous = r.chore.lastDriver;
+            r.driver = driver == null ? null : driver.GetComponent<KPrefabID>()?.InstanceID;
+            if (r.driver.HasValue) r.firstAssigned ??= now;
+            r.lastDriver = previous == null ? r.lastDriver : previous.GetComponent<KPrefabID>()?.InstanceID;
+            r.solid = Grid.Solid[r.target.Value];
+            r.element = Grid.Element[r.target.Value].id.ToString();
+            if (r.metric == "choreEnded") return r.chore.isComplete || r.chore.provider == null ? 1 : 0;
+            if (!r.chore.isComplete && r.chore.provider == null)
+                throw new InvalidOperationException("Chore was removed without recorded completion. Inspect the target.");
+            if (r.metric == "choreComplete") return r.chore.isComplete ? 1 : 0;
+            if (r.chore.isComplete && !r.driver.HasValue)
+                throw new InvalidOperationException("Chore completed before another assignment was observed.");
+            return r.driver.HasValue ? 1 : 0;
+        }
         if (r.diagnosticId != null)
         {
             bool? active = ColonyAlerts.Alert(ColonyAlerts.Find(r.world.Value, r.diagnosticId));
@@ -270,6 +311,7 @@ internal sealed class ClusterWatch
 
     private void Finish(string outcome)
     {
+        finalWork = Work();
         state = outcome;
         // Wake waiting clients. They re-read the authoritative result from ONI.
         try { File.WriteAllText(signal, id); }
@@ -282,7 +324,8 @@ internal sealed class ClusterWatch
         {
             try
             {
-                if (current != this || !CuePlayer.OwnsSession(session)) { state = "cancelled"; yield break; }
+                if ((owner == null ? current != this : !independent.ContainsKey(id)) ||
+                    !CuePlayer.OwnsSession(session)) { state = "cancelled"; yield break; }
                 double now = GameClock.Instance.GetTimeAsDouble();
                 // A player or another client can pause between scheduled samples.
                 // Evaluate that last advancing frame once, even on a single step.
@@ -296,7 +339,7 @@ internal sealed class ClusterWatch
                         if (!measured.HasValue || !rule.Match(measured.Value)) continue;
                         if (pause && !SpeedControlScreen.Instance.IsPaused) SpeedControlScreen.Instance.Pause(false);
                         hit = new { rule.index, rule.metric, rule.world, rule.op, rule.value, measured, seconds = now,
-                            rule.target, rule.blocked, rule.statusId, rule.dupe,
+                            rule.target, rule.blocked, rule.statusId, rule.dupe, work = rule.Work(),
                             rule.machine, rule.state, notificationType = rule.notificationType?.ToString(),
                             diagnostic = rule.diagnosticId == null ? null :
                                 ColonyAlerts.Result(ColonyAlerts.Find(rule.world.Value, rule.diagnosticId)),
@@ -312,10 +355,44 @@ internal sealed class ClusterWatch
         }
     }
 
+    private object[] finalWork;
+    private object[] Work() => rules.Where(r => r.chore != null).Select(r => r.Work()).ToArray();
+
+    private object Status() => new
+    {
+        id, owner, state, error, started, checks, hit, pause,
+        work = finalWork ?? Work(),
+        seconds = GameClock.Instance.GetTimeAsDouble()
+    };
+
     internal static object Execute(Game game, string name, JObject args, string folder)
     {
         string session = Path.GetFileName(folder);
         if (current?.session != session || current?.game != game) current = null;
+        if (independent.Count != 0 && (independent.Values.First().session != session ||
+            independent.Values.First().game != game)) independent.Clear();
+        if (name == "watch_create")
+        {
+            var watch = new ClusterWatch(game, args, folder, Required(args, "owner"));
+            independent.Add(watch.id, watch);
+            game.StartCoroutine(watch.Monitor());
+            return watch.Status();
+        }
+        if (name is "watch_read" or "watch_cancel" or "watch_forget" or "watch_list")
+        {
+            string owner = Required(args, "owner");
+            if (name == "watch_list")
+                return independent.Values.Where(w => w.owner == owner).Select(w => w.Status()).ToArray();
+            if (!independent.TryGetValue(Required(args, "watchId"), out var watch) || watch.owner != owner)
+                throw new ArgumentException("Unknown watch for this owner and session.");
+            if (name == "watch_cancel" && watch.state == "watching") watch.Finish("cancelled");
+            if (name == "watch_forget")
+            {
+                if (watch.state == "watching") throw new InvalidOperationException("Cancel an active watch first.");
+                independent.Remove(watch.id);
+            }
+            return watch.Status();
+        }
         if (name == "watch_start")
         {
             if (current?.state == "watching") throw new InvalidOperationException("Stop the existing watch first.");
@@ -324,7 +401,6 @@ internal sealed class ClusterWatch
         }
         if (current == null) return new { state = "idle" };
         if (name == "watch_stop" && current.state == "watching") current.Finish("cancelled");
-        return new { current.id, current.state, current.error, current.started, current.checks, current.hit, current.pause,
-            seconds = GameClock.Instance.GetTimeAsDouble() };
+        return current.Status();
     }
 }

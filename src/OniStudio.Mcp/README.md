@@ -26,3 +26,14 @@ For gameplay, install [Oni Studio Live](../OniStudio.LiveMod/README.md) separate
 ```
 
 The server can start before the game. Call `session_status` to check the connection. After a colony loads, read `cluster_status`, set a `watch_start` condition and use `wait_for_watch` to let the game run between decisions. The [live tools guide](../OniStudio.LiveMod/README.md#control-model-usage) covers thresholds, gameplay, recording and measuring token usage.
+
+With `--save path.sav`, take an instance ID from `save_colony` and pass it to `save_dupe` as `dupe`. Choose one `section` per request.
+
+| Section | Saved data |
+| --- | --- |
+| `skills` | Traits, compatible skill totals, missing prerequisites, matching trait definitions, grant IDs, XP, aptitudes and saved chore priorities |
+| `attributes` | Trained levels and XP, health flag, amounts, sicknesses, effects and immunities |
+| `machines` | Saved state machines, parsed field names and bionic booster slots |
+| `templates` | Actual component schemas, member types, saved summaries and opaque or custom tail sizes |
+
+For live comparisons use `skill_tree`, `attribute_sources`, `booster_slots` and `behavior`. Read-only waits can share a connection with other requests. Match out-of-order replies by ID. See [independent watches](../OniStudio.LiveMod/README.md#wait-for-a-change) for cancellation and lifetime.

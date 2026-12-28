@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OniSave.Save;
+using OniSave.Studio;
 using OniStudio.Mcp;
 using Xunit;
 
@@ -7,6 +9,33 @@ namespace OniSave.Tests;
 
 public class EffectsContractTests
 {
+    [GameFact(save: true)]
+    public async Task SnapshotSectionsExposeRealSavedFieldsAndLeaveTheBodyUnchanged()
+    {
+        var save = ColonySave.Load(ColonyFiles.Discover()[0].Path);
+        var d = DuplicantService.GetDuplicants(save).First();
+        var api = new ColonyTools(save, false);
+        int id = SaveContext.GetInstanceId(d);
+        async Task<JsonNode> Read(string section)
+        {
+            var result = JsonSerializer.SerializeToNode(await api.Call("save_dupe", new JsonObject
+                { ["dupe"] = id, ["section"] = section }))!;
+            Assert.Null(result["isError"]);
+            var reply = JsonNode.Parse(result["content"]![0]!["text"]!.GetValue<string>())!;
+            Assert.Equal(id, reply["id"]!.GetValue<int>());
+            return reply["result"]!;
+        }
+        var skills = await Read("skills");
+        Assert.Equal(DuplicantService.GetExperience(d), skills["experience"]!.GetValue<float>());
+        Assert.True(DuplicantService.GetGrantedSkills(d).SetEquals(skills["grants"]!.Deserialize<string[]>()!));
+        Assert.Equal(d.Components.Count, (await Read("templates")).AsArray().Count);
+        Assert.NotEmpty((await Read("attributes"))["levels"]!.AsArray());
+        Assert.NotEmpty((await Read("machines"))["machines"]!.AsArray());
+        var bad = await api.Call("save_dupe", new JsonObject { ["dupe"] = id, ["section"] = "unsupported" });
+        Assert.True(JsonSerializer.SerializeToNode(bad)!["isError"]!.GetValue<bool>());
+        Assert.True(save.OriginalBody.AsSpan().SequenceEqual(save.WriteBody()));
+    }
+
     [Fact]
     public void LiveToolsSeparateAppearanceIdentityAndPowerSwitches()
     {
@@ -16,9 +45,12 @@ public class EffectsContractTests
             .Select(t => t!["name"]!.GetValue<string>()).ToHashSet();
         string[] reads = ["preview_cues", "cast", "cue_status", "achievement_status", "training", "behavior",
             "cluster_status", "watch_status", "wait_for_watch", "skill_tree", "routes_to",
+            "watch_list", "watch_read", "wait_for_watch_id", "booster_slots", "attribute_sources",
             "dupe_tooltips", "tooltips_at", "hover_text", "diagnostics", "notifications",
             "runtime_inventory", "registry_entries", "prefab_components", "chore_evidence", "chores_at", "diagnostic"];
-        string[] writes = ["play_cues", "stop_cues", "set_amount", "set_priority", "set_attribute", "watch_start", "watch_stop", "learn_skill", "deconstruct"];
+        string[] writes = ["play_cues", "stop_cues", "set_amount", "set_priority", "set_attribute", "watch_start", "watch_stop",
+            "learn_skill", "deconstruct", "watch_create", "watch_forget", "watch_cancel", "grant_skill", "unlearn_skill",
+            "set_interest", "set_skill_experience", "set_skill_points"];
         foreach (var name in reads.Concat(writes))
         {
             Assert.DoesNotContain(name, offline);
@@ -49,7 +81,7 @@ public class EffectsContractTests
         var properties = start["inputSchema"]!["properties"]!["conditions"]!["items"]!["properties"]!;
         var metrics = properties["metric"]!["enum"]!.Deserialize<string[]>()!;
         foreach (var name in new[] { "cellStatus", "dupeStatus", "unreachable", "printing", "minBreath",
-            "notification", "diagnostic", "dupeState" })
+            "notification", "diagnostic", "dupeState", "choreAssigned", "choreComplete", "choreEnded" })
             Assert.Contains(name, metrics);
         foreach (var name in new[] { "world", "dupe", "x", "y" })
             Assert.Equal("integer", properties[name]!["type"]!.GetValue<string>());

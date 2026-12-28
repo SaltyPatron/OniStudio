@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Database;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using Context = Chore.Precondition.Context;
@@ -51,7 +52,12 @@ internal static class ChoreEvidence
         {
             chore.id, type = chore.choreType?.Id, implementation = RuntimeInventory.TypeKey(chore.GetType()),
             chore.isComplete, priority = Priority(chore.masterPriority), target = Target(chore),
-            driver = driver == null ? null : driver.GetComponent<KPrefabID>()?.InstanceID
+            driver = driver == null ? null : driver.GetComponent<KPrefabID>()?.InstanceID,
+            fetch = chore is FetchChore fetch && !Missing(chore) ? new
+            {
+                tags = fetch.tags?.Select(t => t.Name).OrderBy(t => t, StringComparer.Ordinal).ToArray(),
+                requested = fetch.originalAmount, actual = fetch.amount
+            } : null
         };
     }
 
@@ -60,18 +66,23 @@ internal static class ChoreEvidence
         int index = c.failedPreconditionId;
         string resolution = "noFailureRecorded";
         string condition = null;
+        string perk = null;
         if (index >= 0)
         {
             resolution = ReadConditions(c.chore, out var list);
             if (list != null)
             {
                 if (index >= list.Count) resolution = "indexOutOfRange";
-                else condition = list[index].condition.id;
+                else
+                {
+                    condition = list[index].condition.id;
+                    perk = (list[index].data as SkillPerk)?.Id;
+                }
             }
         }
         return new
         {
-            bucket, choreId = c.chore?.id, c.failedPreconditionId, resolution, condition,
+            bucket, choreId = c.chore?.id, c.failedPreconditionId, resolution, condition, perk,
             c.skippedPreconditions, c.isAttemptingOverride, c.personalPriority,
             c.priority, c.priorityMod, c.interruptPriority, masterPriority = Priority(c.masterPriority),
             permissionType = c.choreTypeForPermission?.Id, c.cost
@@ -112,21 +123,32 @@ internal static class ChoreEvidence
         };
     }
 
+    internal static IEnumerable<Chore> Jobs(int cell)
+    {
+        var provider = GlobalChoreProvider.Instance ?? throw new InvalidOperationException("Missing global chore provider.");
+        int parent = ClusterManager.Instance.activeWorld.ParentWorldId;
+        var building = Grid.Objects[cell, (int)ObjectLayer.Building];
+        bool Matches(Chore chore)
+        {
+            if (Missing(chore)) return false;
+            var obj = chore.gameObject;
+            return obj != null && obj.GetMyWorldId() == ClusterManager.Instance.activeWorldId &&
+                (obj == building || Grid.PosToCell(obj) == cell);
+        }
+        if (provider.choreWorldMap.TryGetValue(parent, out var work))
+            foreach (var job in work) if (Matches(job)) yield return job;
+        if (provider.fetchMap.TryGetValue(parent, out var fetch))
+            foreach (var job in fetch) if (Matches(job)) yield return job;
+    }
+
     internal static object At(int cell, int id)
     {
         var dupe = EquipmentOrders.Find(id);
         var snapshot = Snapshot(dupe, "lastSearch");
         var current = dupe.GetComponent<ChoreDriver>().GetCurrentChore();
-        var provider = GlobalChoreProvider.Instance ?? throw new InvalidOperationException("Missing global chore provider.");
-        int parent = ClusterManager.Instance.activeWorld.ParentWorldId;
-        var building = Grid.Objects[cell, (int)ObjectLayer.Building];
         var jobs = new List<object>();
-        void Inspect(Chore chore, string origin)
+        foreach (var chore in Jobs(cell))
         {
-            if (Missing(chore)) return;
-            var obj = chore.gameObject;
-            if (obj == null || obj.GetMyWorldId() != ClusterManager.Instance.activeWorldId) return;
-            if (obj != building && Grid.PosToCell(obj) != cell) return;
             var records = new List<object>();
             foreach (var c in snapshot.succeededContexts)
                 if (ReferenceEquals(c.chore, chore)) records.Add(Record(c, "succeeded"));
@@ -135,15 +157,13 @@ internal static class ChoreEvidence
             var resolution = ReadConditions(chore, out var list);
             jobs.Add(new
             {
-                origin, job = Job(chore), current = ReferenceEquals(current, chore), resolution,
+                origin = chore is FetchChore ? "fetch" : "global", job = Job(chore),
+                current = ReferenceEquals(current, chore), resolution,
                 conditions = list?.Select(item => item.condition.id).ToArray(),
+                requiredPerks = list?.Select(item => item.data).OfType<SkillPerk>().Select(p => p.Id).ToArray(),
                 lastSearch = records
             });
         }
-        if (provider.choreWorldMap.TryGetValue(parent, out var work))
-            foreach (var job in work) Inspect(job, "global");
-        if (provider.fetchMap.TryGetValue(parent, out var fetch))
-            foreach (var job in fetch) Inspect(job, "fetch");
         return new { dupe = id, cell, readSeconds = GameClock.Instance.GetTimeAsDouble(), jobs };
     }
 }

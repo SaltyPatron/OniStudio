@@ -50,6 +50,11 @@ internal static class Actions
             case "watch_start":
             case "watch_stop":
             case "watch_status":
+            case "watch_create":
+            case "watch_read":
+            case "watch_cancel":
+            case "watch_forget":
+            case "watch_list":
                 return ClusterWatch.Execute(game, name, args, folder);
             case "overlays":
             case "set_overlay":
@@ -77,7 +82,14 @@ internal static class Actions
             case "cast": return CastEffects.Inspect();
             case "behavior":
             case "skill_tree":
+            case "booster_slots":
+            case "attribute_sources":
+            case "set_interest":
+            case "set_skill_points":
+            case "set_skill_experience":
             case "learn_skill":
+            case "grant_skill":
+            case "unlearn_skill":
             case "training":
             case "set_attribute":
             case "set_priority":

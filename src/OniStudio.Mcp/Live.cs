@@ -55,14 +55,18 @@ internal static partial class Live
         }
     }
 
-    public static async Task<JsonNode> Call(string name, JsonObject args)
+    internal static bool IsWait(string name) => name is "wait_for_session" or "wait_for_events" or "wait_for_watch" or "wait_for_watch_id";
+
+    public static async Task<JsonNode> Call(string name, JsonObject args, CancellationToken token = default)
     {
         if (name == "run_for") return await RunFor(args["simSeconds"]!.GetValue<int>(), args["timeoutSeconds"]!.GetValue<int>());
-        bool wait = name is "wait_for_session" or "wait_for_events" or "wait_for_watch";
+        bool wait = IsWait(name);
         int seconds = wait ? args["timeoutSeconds"]!.GetValue<int>() : 0;
         if (wait && seconds is < 1 or > 300) throw new ArgumentOutOfRangeException("timeoutSeconds", "Choose 1 to 300 seconds.");
-        if (name == "wait_for_events") return await WaitForChange("events", "events.jsonl", seconds, args["after"]!.GetValue<int>());
-        if (name == "wait_for_watch") return await WaitForChange("watch_status", "watch.signal", seconds, null);
+        if (name == "wait_for_events") return await WaitForChange("events", "events.jsonl", seconds, args["after"]!.GetValue<int>(), token);
+        if (name == "wait_for_watch") return await WaitForChange("watch_status", "watch.signal", seconds, null, token);
+        if (name == "wait_for_watch_id") return await WaitForChange("watch_read", "watch.signal", seconds, null, token,
+            new JsonObject { ["owner"] = args["owner"]!.DeepClone(), ["watchId"] = args["watchId"]!.DeepClone() });
         if (wait) Directory.CreateDirectory(Root);
         using var signal = wait ? new FileSignal(Root, "current") : null;
         long deadline = Environment.TickCount64 + (wait ? seconds : 8) * 1000L;
@@ -73,13 +77,13 @@ internal static partial class Live
             {
                 if (!wait && name != "session_status")
                     return await Send(current, name, args, TimeSpan.FromSeconds(8), default);
-                try { return await ReadStatus(current, deadline); }
+                try { return await ReadStatus(current, deadline, token); }
                 catch (TimeoutException) when (wait) { }
             }
             if (!wait) break;
             int remaining = (int)(deadline - Environment.TickCount64);
             if (remaining <= 0) break;
-            await signal!.Wait(Math.Min(2000, remaining));
+            await signal!.Wait(Math.Min(2000, remaining), token);
         } while (Environment.TickCount64 < deadline);
         if (!wait && name != "session_status") throw new InvalidOperationException(Enable);
         return new JsonObject { ["result"] = new JsonObject
@@ -91,14 +95,14 @@ internal static partial class Live
 
     // The first Game.Update can run before the load screen finishes initializing.
     // Require a second, independently acknowledged UI read before reporting playable.
-    private static async Task<JsonObject> ReadStatus(string session, long deadline)
+    private static async Task<JsonObject> ReadStatus(string session, long deadline, CancellationToken token)
     {
         TimeSpan Remaining() => TimeSpan.FromMilliseconds(Math.Max(1, deadline - Environment.TickCount64));
-        var reply = (await Send(session, "session_status", new(), Remaining(), default)).AsObject();
+        var reply = (await Send(session, "session_status", new(), Remaining(), token)).AsObject();
         var status = reply["result"]!.AsObject();
         status["canPlay"] = false;
         if (status["scene"]?.ToString() != "colony") return reply;
-        var ui = await Send(session, "ui_state", new(), Remaining(), default);
+        var ui = await Send(session, "ui_state", new(), Remaining(), token);
         var state = ui["result"]!.AsObject();
         status["dialog"] = state["dialog"]?.DeepClone();
         status["paused"] = state["paused"]?.DeepClone();
@@ -110,7 +114,7 @@ internal static partial class Live
         return reply;
     }
 
-    private static async Task<JsonNode> WaitForChange(string tool, string file, int seconds, int? after)
+    private static async Task<JsonNode> WaitForChange(string tool, string file, int seconds, int? after, CancellationToken token, JsonObject? query = null)
     {
         string session = FindSession(Root) ?? throw new InvalidOperationException(Enable);
         using var signal = new FileSignal(Path.Combine(Root, session), file);
@@ -120,7 +124,7 @@ internal static partial class Live
         {
             if (FindSession(Root) != session) throw new InvalidOperationException("Session changed. Reset the event cursor.");
             var budget = TimeSpan.FromMilliseconds(Math.Max(1, deadline - Environment.TickCount64));
-            var reply = await Send(session, tool, after.HasValue ? new() { ["after"] = after.Value } : new(), budget, default);
+            var reply = await Send(session, tool, after.HasValue ? new() { ["after"] = after.Value } : query ?? new(), budget, token);
             var page = reply["result"]!.AsObject();
             page["timedOut"] = false;
             if (after.HasValue)
@@ -135,7 +139,7 @@ internal static partial class Live
                 watchId = id;
             }
             int remaining = (int)(deadline - Environment.TickCount64);
-            if (remaining <= 0 || (!await signal.Wait(Math.Min(5000, remaining)) && remaining <= 5000))
+            if (remaining <= 0 || (!await signal.Wait(Math.Min(5000, remaining), token) && remaining <= 5000))
             {
                 if (FindSession(Root) != session) throw new InvalidOperationException("Session changed. Reset the event cursor.");
                 page["timedOut"] = true;

@@ -118,7 +118,13 @@ $rules = @(
 
 `seconds`, `printing` and `researchIdle` are global. The latter two use 1 for true and 0 for false. `crew`, `foodKcal`, `energyJ`, `minHp`, `minBreath` and `maxStress` require a world ID. Comparisons are `lte`, `gte` and `eq`. A positive sample interval is in simulation seconds. Zero checks each advancing frame. Check the returned hit time and measured value. A short-lived breach between samples can be missed.
 
-One watch runs at a time. It checks immediately and samples the last advancing frame when another caller pauses between samples. It survives the requesting client closing and ends on the first match, cancellation, disconnection, colony exit or development handler replacement. `watch_status` reads the result. `watch_stop` cancels without changing pause. A `wait_for_watch` timeout leaves monitoring active. Recheck before rearming. The AI host decides when to request the result.
+`watch_start` controls one default watch. It checks immediately and samples the last advancing frame when another caller pauses between samples. `watch_status` reads the result. `watch_stop` cancels without changing pause.
+
+For independent watches call `watch_create` with the same arguments and an `owner` string. Pass that owner and the returned `id` as `watchId` to `watch_read`, `wait_for_watch_id`, `watch_cancel` or `watch_forget`. The wait also takes `timeoutSeconds`. Use `watch_list` with your owner to find retained watches. Owner labels coordinate clients sharing local access. They provide no authentication. Cancel an active watch before forgetting it.
+
+Watches live in the running mod. Closing the requesting client, timing out or cancelling the JSON-RPC wait leaves the watch active. A disconnect from the mod, a colony change or a development handler replacement invalidates its ID. Waits can run alongside commands on one stdio connection. Match replies by request ID. A wait does not resume the game.
+
+To follow a specific job, take its `choreId` from `jobs[].job.id` in `chores_at`. Use the same global `x`, `y`, that ID, `op='eq'` and `value=1` with `choreAssigned`, `choreComplete` or `choreEnded`. The last condition includes provider removal. Check `hit.work` for the observed worker and tile change, then confirm the physical result with `region` or the building inventory. Dig orders can disappear with the completion flag still false. A replacement job needs its own watch.
 
 Use `routes_to` with `world`, `x` and `y` to check paths from every resident to a tile, such as the ladder outside the barracks. The `unreachable` metric takes those same fields, counts failed paths, and reports blocked duplicant IDs on a match. Check a known reachable tile before arming it. Path checks use the game's navigator for each resident on every sample. A blocked path can reflect access controls or a temporary state. Inspect `region` for natural solids over ladders or plants and check `digOrdered` before issuing another dig.
 
@@ -191,6 +197,10 @@ A rectangle uses global `x`, `y` and optional `width` and `height`, each default
 ### Inspect a duplicant
 
 `skill_tree` reads available points, prerequisites, aptitude, perks, morale cost and eligibility for the current model and DLC. `learn_skill` takes a numeric `dupe` and a `skill` ID. It spends an earned point and checks the game's mastery conditions again. A stress warning can accompany a legal choice.
+
+Check `mastered`, `granted`, `grantIcon`, `showsHeart` and `activePerks` independently. A manual grant can display the same icon as a trait grant. Compare `behavior.activeTraits` with the actual grants. `booster_slots` distinguishes locked, assigned and installed bionic upgrades. `attribute_sources` takes a `dupe` and an `attribute` ID such as `Botanist` and reports the trained level, effective value, modifiers and converters.
+
+`grant_skill` grants a compatible skill without spending a point. `unlearn_skill` removes the targeted mastery and any grant while leaving dependent skills alone. `set_interest` takes a `group` and numeric `aptitude` and refreshes morale. Zero removes that interest. Use `set_skill_points` to set total earned points, which replaces fractional progress, or `set_skill_experience` for exact XP. Both keep skill selections. These edits can fire native skill events and unlock hats. Use a test copy.
 
 Use `cast` to compare identities, traits, interests, face parts, outfits and powers. For a single `dupe`, `behavior` reads the current chore, state machines, morale, schedule, personal permissions, mastered skills, effects and amount modifiers. The listed personality reactions are the personality defaults. Check active traits and the current chore to see what actually happened.
 

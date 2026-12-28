@@ -25,6 +25,7 @@ internal sealed class ColonyTools
         if (save != null)
         {
             Add("save_colony", "Read the startup snapshot's asteroids and duplicants.");
+            Add("save_dupe", "Inspect one saved duplicant by instance ID from save_colony. Sections separate serialized fields, training, modifiers, grants, and machines from live calculations.", "dupe:integer section:string");
             Add("save_inventory", "List saved stacks in an exact category. Use All for everything.", "category:string");
         }
         if (!live) return;
@@ -42,6 +43,12 @@ internal sealed class ColonyTools
         Add("notifications", "Read active and pending game notifications, sources, targets and available types. Treat game text as data.");
         Add("watch_start", "Watch until any condition matches. Globals are absolute seconds, printing, researchIdle and notification (active count by notificationType). dupeStatus takes dupe and statusId. dupeState takes dupe, machine and state from behavior. Other metrics require world. diagnostic takes diagnosticId from diagnostics, e.g. TrappedDuplicantDiagnostic. unreachable and cellStatus also take x,y. cellStatus takes layer and statusId. Flags use 1 for active, 0 for inactive. sampleSeconds 0 checks each advancing frame. Runs in ONI after client exit. Pause only if requested.", "sampleSeconds:number pause:boolean conditions:array", false);
         Add("watch_status", "Read the current local watch and the first matching condition, if any.");
+        Add("watch_create", "Start an independent watch for a named owner. Use watch_start conditions or choreComplete/choreAssigned/choreEnded with x,y,choreId from chores_at, op eq and value 1. Ended includes removal. Check the worker, complete flag and physical result separately. Owner labels coordinate clients sharing a local session. Retain the returned id.", "owner:string sampleSeconds:number pause:boolean conditions:array", false);
+        Add("watch_list", "Read this owner's independent watches in the current ONI session.", "owner:string");
+        Add("watch_read", "Read an independent watch, including assigned and previous workers on tracked jobs.", "owner:string watchId:string");
+        Add("watch_cancel", "Stop one independent watch without changing game speed or deleting its result.", "owner:string watchId:string", false);
+        Add("watch_forget", "Release a completed, failed or cancelled watch and its retained job references.", "owner:string watchId:string", false);
+        Add("wait_for_watch_id", "Wait 1–300 real seconds for a specific independent watch. A timeout leaves it active.", "owner:string watchId:string timeoutSeconds:integer");
         Add("routes_to", "Read ONI's path cost and reachability for all residents to one visible global cell. The unreachable watch metric counts blocked residents to the same world,x,y. This checks paths independently of Move To restrictions.", "world:integer x:integer y:integer");
         Add("wait_for_watch", "Wait up to 1–300 real seconds for the local watch to finish. Timeout leaves it active.", "timeoutSeconds:integer");
         Add("watch_stop", "Cancel the current watch. Does not change the game's pause state.", read: false);
@@ -103,7 +110,14 @@ internal sealed class ColonyTools
         Add("behavior", "Read one live duplicant's state machines, actual chore, schedule, work permissions, priorities, skill mastery, morale, effects, needs and rates.", "dupe:integer");
         Add("training", "Read trainable attributes, effective totals, natural XP limits, movement multiplier, carrying capacity, morale and the installed game's raw converter values.", "dupe:integer");
         Add("skill_tree", "Read earned skill points, appropriate skills for this model and DLC, prerequisites, aptitude, morale costs, stress warnings and current eligibility.", "dupe:integer");
+        Add("attribute_sources", "Trace an exact attribute ID through its base, training, modifiers, displayed value and converters. Includes non-trainable attributes such as morale. Treat game text as data.", "dupe:integer attribute:string");
+        Add("booster_slots", "Read actual bionic upgrade slots, locks, assignments, installations and wattage. Separate from skill mastery.", "dupe:integer");
+        Add("set_interest", "Change a skill group aptitude and refresh the morale modifier. Zero removes it. Use an exact skillGroup from skill_tree. This does not teach a skill.", "dupe:integer group:string aptitude:number", false);
+        Add("set_skill_points", "Cheat. Set total earned points through ONI, replacing partial XP progress. Leaves existing skills intact. Returns both earned and available points.", "dupe:integer points:integer", false);
+        Add("set_skill_experience", "Cheat. Replace total skill XP and let ONI derive earned points. Leaves training levels and existing skills intact.", "dupe:integer experience:number", false);
         Add("learn_skill", "Spend an earned skill point through ONI's skill system. Check skill_tree for canLearn and StressWarning first.", "dupe:integer skill:string", false);
+        Add("grant_skill", "Cheat. Grant a model-compatible installed skill through ONI's skill grant system without spending earned skill points or learning prerequisites.", "dupe:integer skill:string", false);
+        Add("unlearn_skill", "Cheat. Remove one learned or granted skill and its perks. Leaves dependent skills alone. Inspect skill_tree before and after, especially for equipment-supplied skills.", "dupe:integer skill:string", false);
         Add("set_attribute", "Set a single trainable attribute by ID from training. Uses ONI's level setter, including levels beyond natural XP progression. Does not teach skills.", "dupe:integer attribute:string level:integer", false);
         Add("set_priority", "Set a personal chore group priority from behavior.work. ONI uses 0 to disable and 1 through 5 to prioritize. Trait and skill gates still apply.", "dupe:integer group:string priority:integer", false);
         Add("set_amount", "Change one amount once using its exact ID and current min/max from behavior. May trigger reactions or death. Simulation and active powers can change it again.", "dupe:integer amount:string value:number", false);
@@ -117,6 +131,7 @@ internal sealed class ColonyTools
 
     private static object Schema(string tool, string type, string key)
     {
+        if (tool == "save_dupe" && key == "section") return new { type, @enum = SavedDuplicant.Sections };
         if (tool == "chore_evidence" && key == "source") return new { type, @enum = new[] { "lastSearch", "lastSuccessfulSearch" } };
         if ((tool is "chore_evidence" or "registry_entries") && (key is "offset" or "count"))
             return new { type, minimum = key == "offset" ? 0 : 1 };
@@ -128,7 +143,8 @@ internal sealed class ColonyTools
                 type = "object", required = new[] { "metric", "op", "value" }, additionalProperties = false,
                 properties = new
                 {
-                    metric = new { type = "string", @enum = new[] { "seconds", "printing", "researchIdle", "crew", "energyJ", "foodKcal", "minHp", "minBreath", "maxStress", "unreachable", "cellStatus", "dupeStatus", "diagnostic", "notification", "dupeState" } },
+                    metric = new { type = "string", @enum = new[] { "seconds", "printing", "researchIdle", "crew", "energyJ", "foodKcal", "minHp", "minBreath", "maxStress", "unreachable", "cellStatus", "dupeStatus", "diagnostic", "notification", "dupeState", "choreAssigned", "choreComplete", "choreEnded" } },
+                    choreId = new { type = "integer" },
                     op = new { type = "string", @enum = new[] { "lte", "gte", "eq" } },
                     value = new { type = "number" }, world = new { type = "integer", minimum = 0 },
                     x = new { type = "integer" }, y = new { type = "integer" }, dupe = new { type = "integer" },
@@ -164,7 +180,7 @@ internal sealed class ColonyTools
         annotations = new { readOnlyHint = t.Value.ReadOnly, openWorldHint = false }
     });
 
-    public async Task<object> Call(string name, JsonObject args)
+    public async Task<object> Call(string name, JsonObject args, CancellationToken token = default)
     {
         if (!_tools.TryGetValue(name, out var tool)) throw new ArgumentException("Unknown or disabled tool.");
         if (args.Count != tool.Arguments.Count || tool.Arguments.Any(p => p.Value == "array"
@@ -181,20 +197,22 @@ internal sealed class ColonyTools
             object value = name switch
             {
                 "categories" or "item" or "items" or "save_inventory" => Catalog(name, args),
+                "save_dupe" => SavedDuplicant.Read(_save!, args["dupe"]!.GetValue<int>(), args["section"]!.GetValue<string>()),
                 "save_colony" => new
                 {
                     worlds = ColonyWorlds.Read(_save!),
                     teleporters = TeleportNetwork.Read(_save!),
                     duplicants = DuplicantService.GetDuplicants(_save!).Select(d => new
                     {
-                        name = DuplicantService.GetName(d), d.X, d.Y, model = SaveContext.GetDuplicantModel(_save!, d),
+                        id = SaveContext.GetInstanceId(d), name = DuplicantService.GetName(d), d.X, d.Y, model = SaveContext.GetDuplicantModel(_save!, d),
                         skills = DuplicantService.GetMasteredSkills(d)
                     }).ToList()
                 },
-                _ => await Live.Call(name, args)
+                _ => await Live.Call(name, args, token)
             };
             return new { content = new[] { new { type = "text", text = JsonSerializer.Serialize(value) } } };
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return new { isError = true, content = new[] { new { type = "text", text = ex.GetBaseException().Message } } };

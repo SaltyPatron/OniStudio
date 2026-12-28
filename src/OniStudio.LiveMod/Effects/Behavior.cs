@@ -34,17 +34,54 @@ internal static class Behavior
         var consumer = dupe.GetComponent<ChoreConsumer>();
         var db = Db.Get();
         var resume = dupe.GetComponent<MinionResume>();
-        if (name == "skill_tree" || name == "learn_skill")
+        if (name == "booster_slots") return MinionMechanics.Boosters(dupe);
+        if (name == "attribute_sources") return MinionMechanics.AttributeSources(dupe, args.Value<string>("attribute"));
+        if (name is "set_interest" or "set_skill_points" or "set_skill_experience")
         {
-            var model = db.Personalities.Get(dupe.personalityResourceId).model;
+            if (!(ScreenState.TopModal() is SkillsScreen)) ScreenState.RequireClear();
+            if (name == "set_interest") return MinionMechanics.Interest(dupe, resume, args);
+            int earnedBefore = resume.TotalSkillPointsGained;
+            float experienceBefore = resume.TotalExperienceGained;
+            if (name == "set_skill_experience")
+            {
+                var xp = args.Value<float?>("experience");
+                if (!xp.HasValue || !(xp >= 0) || float.IsInfinity(xp.Value))
+                    throw new ArgumentException("Specify finite nonnegative XP.");
+                resume.ForceSetSkillPoints(0);
+                resume.AddExperience(xp.Value);
+            }
+            else resume.ForceSetSkillPoints(Actions.Int(args, "points", 0, int.MaxValue));
+            return new { id, earnedBefore, experienceBefore, earned = resume.TotalSkillPointsGained,
+                experience = resume.TotalExperienceGained, available = resume.AvailableSkillpoints };
+        }
+        if (name is "skill_tree" or "learn_skill" or "grant_skill" or "unlearn_skill")
+        {
+            var model = dupe.model.Name;
             var choices = db.Skills.resources.Where(s => !s.deprecated && Game.IsCorrectDlcActiveForCurrentSave(s) &&
                 (s.requiredDuplicantModel == null || s.requiredDuplicantModel == model));
-            if (name == "learn_skill")
+            if (name != "skill_tree")
             {
-                ScreenState.RequireClear();
+                if (!(ScreenState.TopModal() is SkillsScreen)) ScreenState.RequireClear();
                 var skill = choices.SingleOrDefault(s => s.Id == args.Value<string>("skill"))
                     ?? throw new ArgumentException("Unknown skill for this model and colony.");
+                if (name == "unlearn_skill")
+                {
+                    if (!resume.HasMasteredSkill(skill.Id)) throw new InvalidOperationException("Skill is not mastered.");
+                    int points = resume.AvailableSkillpoints;
+                    bool wasGranted = resume.HasBeenGrantedSkill(skill.Id);
+                    if (wasGranted) resume.UngrantSkill(skill.Id);
+                    else resume.UnmasterSkill(skill.Id);
+                    return new { id, skill = skill.Id, before = points, after = resume.AvailableSkillpoints,
+                        wasGranted, mastered = resume.HasMasteredSkill(skill.Id) };
+                }
                 if (resume.HasMasteredSkill(skill.Id)) throw new InvalidOperationException("Already mastered.");
+                if (name == "grant_skill")
+                {
+                    int points = resume.AvailableSkillpoints;
+                    resume.GrantSkill(skill.Id);
+                    return new { id, skill = skill.Id, before = points, after = resume.AvailableSkillpoints,
+                        granted = resume.HasBeenGrantedSkill(skill.Id), mastered = resume.HasMasteredSkill(skill.Id) };
+                }
                 var flags = resume.GetSkillMasteryConditions(skill.Id);
                 if (!resume.CanMasterSkill(flags))
                     throw new InvalidOperationException("Cannot learn skill. " + string.Join(", ", flags));
@@ -54,15 +91,25 @@ internal static class Behavior
             }
             return new
             {
-                id, points = resume.AvailableSkillpoints,
+                id, model, points = resume.AvailableSkillpoints, earned = resume.TotalSkillPointsGained,
+                experience = resume.TotalExperienceGained,
+                morale = db.Attributes.QualityOfLife.Lookup(dupe)?.GetTotalValue(),
+                expectation = db.Attributes.QualityOfLifeExpectation.Lookup(dupe)?.GetTotalValue(),
                 skills = choices.Select(s =>
                 {
                     var flags = resume.GetSkillMasteryConditions(s.Id);
                     bool mastered = resume.HasMasteredSkill(s.Id);
+                    bool granted = resume.HasBeenGrantedSkill(s.Id);
+                    resume.AptitudeBySkillGroup.TryGetValue(s.skillGroup, out float aptitude);
                     return new
                     {
                         id = s.Id, name = s.Name, s.description, s.skillGroup, s.priorSkills, mastered,
+                        granted, aptitude, showsHeart = !granted && aptitude > 0,
+                        grantIcon = granted ? resume.GetSkillGrantSourceIcon(s.Id)?.name : null,
+                        moraleFromInterest = mastered && !granted ? (int)aptitude : 0,
+                        moraleNeed = mastered && !granted ? s.tier + 1 : 0,
                         canLearn = !mastered && resume.CanMasterSkill(flags),
+                        activePerks = s.perks.Where(p => Game.IsCorrectDlcActiveForCurrentSave(p) && resume.HasPerk(p)).Select(p => p.Id).ToArray(),
                         moraleCost = s.GetMoraleExpectation(), conditions = flags.Select(f => f.ToString()).ToArray(),
                         perks = s.perks.Where(p => Game.IsCorrectDlcActiveForCurrentSave(p)).Select(p => p.Id).ToArray()
                     };
