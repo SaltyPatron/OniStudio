@@ -42,13 +42,21 @@ public partial class DuplicantsWorkspace : UserControl
 
     public void Refresh()
     {
+        // Clearing the previous selection raises SelectionChanged synchronously.
+        _filling = true;
+        try { FillRoster(); }
+        finally { _filling = false; }
+        RenderSelected();
+    }
+
+    private void FillRoster()
+    {
         RosterList.Items.Clear();
         if (_session.Save == null)
         {
             RosterCountBadge.Text = "0";
             RosterCount.Text = "Open a save file.";
             _selected = null;
-            RenderSelected();
             return;
         }
 
@@ -62,7 +70,6 @@ public partial class DuplicantsWorkspace : UserControl
             ? $"{organics} Organic  •  {bionics} Bionic"
             : $"{dupes.Count} Duplicants in colony";
 
-        _filling = true;
         int selectIdx = 0;
         for (int i = 0; i < dupes.Count; i++)
         {
@@ -123,8 +130,6 @@ public partial class DuplicantsWorkspace : UserControl
             _selected = null;
         }
 
-        _filling = false;
-        RenderSelected();
     }
 
     private void RosterSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -605,116 +610,17 @@ public partial class DuplicantsWorkspace : UserControl
         StatsPanel.Children.Add(new SectionCard($"Attributes ({attrs.Count})", null, attrRoot));
     }
 
-    private void BuildSkillsTab(
-        ColonySave save,
-        GameObjectRecord dupe,
-        GameCatalog catalog,
-        string model,
-        IReadOnlyList<GameCatalog.SkillInfo> validSkills,
-        HashSet<string> mastered)
-    {
-        var headerBar = new StackPanel { Orientation = Orientation.Horizontal };
-        var masterAllBtn = new Button { Content = $"Master All {validSkills.Count} Valid Skills", Style = (Style)FindResource("AccentButton"), Margin = new Thickness(0, 0, 8, 0) };
-        masterAllBtn.Click += (_, _) =>
-        {
-            int count = DuplicantService.MasterAllValidSkills(save, dupe, catalog);
-            _session.NotifyMutated($"Mastered {count} model-compatible skills.");
-            Refresh();
-        };
-        var clearSkillsBtn = new Button { Content = "Clear Skills" };
-        clearSkillsBtn.Click += (_, _) =>
-        {
-            foreach (string id in mastered.ToList()) DuplicantService.SetSkillMastered(dupe, id, false);
-            _session.MarkDirty();
-            Refresh();
-        };
-        headerBar.Children.Add(masterAllBtn);
-        headerBar.Children.Add(clearSkillsBtn);
-
-        var groupsPanel = new WrapPanel();
-        foreach (IGrouping<string, GameCatalog.SkillInfo> grp in validSkills.GroupBy(s => string.IsNullOrEmpty(s.SkillGroup) ? "General" : s.SkillGroup).OrderBy(g => g.Key))
-        {
-            var grpBox = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 10, 10), Width = 250 };
-            grpBox.SetResourceReference(Border.BackgroundProperty, "App.Inset");
-            grpBox.SetResourceReference(Border.BorderBrushProperty, "App.Line");
-            var stack = new StackPanel();
-            int grpOwned = grp.Count(s => mastered.Contains(s.Id));
-            stack.Children.Add(new TextBlock { Text = $"{catalog.LabelOf(grp.Key)} ({grpOwned}/{grp.Count()})", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
-            foreach (GameCatalog.SkillInfo skill in grp.OrderBy(s => s.Tier).ThenBy(s => s.Id))
-            {
-                string sid = skill.Id;
-                var cb = new CheckBox { Content = catalog.LabelOf(sid), IsChecked = mastered.Contains(sid), Margin = new Thickness(0, 2, 0, 2), ToolTip = $"{sid} (Tier {skill.Tier + 1}, {skill.RequiredDuplicantModel})" };
-                cb.Checked += (_, _) => { DuplicantService.SetSkillMastered(dupe, sid, true); _session.MarkDirty(); Refresh(); };
-                cb.Unchecked += (_, _) => { DuplicantService.SetSkillMastered(dupe, sid, false); _session.MarkDirty(); Refresh(); };
-                stack.Children.Add(cb);
-            }
-
-            grpBox.Child = stack;
-            groupsPanel.Children.Add(grpBox);
-        }
-
-        var extra = catalog.SkillInfos.Where(s => !validSkills.Any(v => v.Id == s.Id)).OrderBy(s => s.Id).ToList();
-        if (extra.Count > 0)
-        {
-            var risk = new WrapPanel();
-            foreach (var skill in extra)
-            {
-                var option = new CheckBox { Content = skill.Id, IsChecked = mastered.Contains(skill.Id),
-                    ToolTip = $"{skill.RequiredDuplicantModel} {string.Join(", ", skill.RequiredDlcIds)}", Margin = new Thickness(4) };
-                option.Click += (_, _) => { DuplicantService.SetSkillMastered(dupe, skill.Id, option.IsChecked == true); _session.MarkDirty(); Refresh(); };
-                risk.Children.Add(option);
-            }
-            var repair = new Button { Content = "Remove known incompatible skills", Margin = new Thickness(4) };
-            repair.Click += (_, _) => { DuplicantService.StripIncompatibleSkills(save, dupe, catalog); _session.NotifyMutated(); Refresh(); };
-            risk.Children.Add(repair);
-            SkillsPanel.Children.Add(new Expander { Header = $"Experimental · Other models, inactive DLC and retired skills ({extra.Count(s => mastered.Contains(s.Id))} mastered) · May prevent loading",
-                Content = risk, Margin = new Thickness(0, 0, 0, 8) });
-        }
-        var unknown = mastered.Where(id => !catalog.TryGetSkill(id, out _)).Order().ToArray();
-        if (unknown.Length > 0)
-        {
-            var entries = new WrapPanel();
-            foreach (string id in unknown)
-            {
-                var remove = new Button { Content = $"{id} ×", Margin = new Thickness(4),
-                    ToolTip = "Remove this saved mastery and grant. It may belong to a mod." };
-                remove.Click += (_, _) =>
-                {
-                    DuplicantService.SetSkillMastered(dupe, id, false);
-                    _session.NotifyMutated($"Removed saved skill {id}.");
-                    Refresh();
-                };
-                entries.Children.Add(remove);
-            }
-            SkillsPanel.Children.Add(new Expander { Header = $"Unrecognized saved skills ({unknown.Length}) · excluded from counts", Content = entries });
-        }
-        int validOwned = validSkills.Count(s => mastered.Contains(s.Id));
-        SkillsPanel.Children.Add(new SectionCard($"Skills ({validOwned} / {validSkills.Count} valid for {model})", "Filtered by model and active DLC. Cross-model perks can reference missing attributes on spawn.", groupsPanel, headerBar));
-
-        HashSet<string> interests = DuplicantService.GetInterests(dupe, catalog);
-        List<string> validGroups = DuplicantService.InterestGroups(save, dupe, catalog);
-        var intWrap = new WrapPanel();
-        foreach (string sg in validGroups)
-        {
-            string captured = sg;
-            var cb = new CheckBox { Content = catalog.LabelOf(captured), IsChecked = interests.Contains(captured), Margin = new Thickness(0, 0, 16, 8), MinWidth = 140 };
-            cb.Checked += (_, _) => { DuplicantService.SetInterest(dupe, captured, 5f); _session.MarkDirty(); };
-            cb.Unchecked += (_, _) => { DuplicantService.SetInterest(dupe, captured, 0f); _session.MarkDirty(); };
-            intWrap.Children.Add(cb);
-        }
-
-        var grantAllIntBtn = new Button { Content = $"Grant All {validGroups.Count} Interests" };
-        grantAllIntBtn.Click += (_, _) => { DuplicantService.GrantAllInterests(save, dupe, catalog, 10f); _session.MarkDirty(); RenderSelected(); };
-        SkillsPanel.Children.Add(new SectionCard($"Interests / Passions ({interests.Count}/{validGroups.Count})", "Grants morale bonus when mastering skills in matching branches.", intWrap, grantAllIntBtn));
-    }
-
     private void BuildTraitsTab(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, List<string> traits)
     {
         var traitBody = new StackPanel();
         var addBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         IReadOnlyList<GameCatalog.TraitInfo> allowedTraits = catalog.GetTraitsFor(null, _session.ActiveDlcs);
+        var grants = catalog.SkillInfos.SelectMany(s => s.GrantingTraits.Select(t => (Trait: t, Skill: s.Id)))
+            .ToLookup(pair => pair.Trait, pair => catalog.DisplayOf(pair.Skill));
+        string TraitLabel(string id, string label) =>
+            grants.Contains(id) ? label + " → " + string.Join(", ", grants[id]) : label;
         var traitPicker = new SearchablePicker(280);
-        traitPicker.SetOptions(allowedTraits.OrderBy(t => t.Group).ThenBy(t => t.Label).Select(t => new PickOption(t.Label, t.Group, t.Id)).ToList());
+        traitPicker.SetOptions(allowedTraits.OrderBy(t => t.Group).ThenBy(t => t.Label).Select(t => new PickOption(TraitLabel(t.Id, t.Label), t.Group, t.Id)).ToList());
         var addBtn = new Button { Content = "+ Add Trait", Margin = new Thickness(8, 0, 8, 0) };
         addBtn.Click += (_, _) =>
         {
@@ -740,7 +646,8 @@ public partial class DuplicantsWorkspace : UserControl
             pill.SetResourceReference(Border.BackgroundProperty, "App.Inset");
             pill.SetResourceReference(Border.BorderBrushProperty, "App.Line");
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            sp.Children.Add(new TextBlock { Text = catalog.LabelOf(captured), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), ToolTip = captured });
+            sp.Children.Add(new TextBlock { Text = TraitLabel(captured, catalog.LabelOf(captured)), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0), ToolTip = captured, MaxWidth = 340, TextWrapping = TextWrapping.Wrap });
             var xBtn = new Button { Content = "×", Padding = new Thickness(5, 0, 5, 0), FontWeight = FontWeights.Bold };
             xBtn.Click += (_, _) => { DuplicantService.RemoveTrait(dupe, captured); _session.MarkDirty(); RenderSelected(); };
             sp.Children.Add(xBtn);
@@ -958,7 +865,7 @@ public partial class DuplicantsWorkspace : UserControl
         if (_session.Save == null) return;
         IReadOnlyList<GameObjectRecord> dupes = DuplicantService.GetDuplicants(_session.Save);
         foreach (GameObjectRecord d in dupes) DuplicantService.MasterAllValidSkills(_session.Save, d, _session.Catalog);
-        _session.NotifyMutated($"Mastered all model- and DLC-valid skills for all {dupes.Count} Duplicants.");
+        _session.NotifyMutated($"Granted compatible skills to all {dupes.Count} Duplicants without spending points.");
         Refresh();
     }
 

@@ -511,70 +511,6 @@ public static partial class DuplicantService
         return result;
     }
 
-    public static void SetSkillMastered(GameObjectRecord dupe, string skillId, bool mastered)
-    {
-        KObj? resume = SaveContext.FindComponent(dupe, "MinionResume");
-        if (resume == null) return;
-
-        if (resume.Find("MasteryBySkillID") is KMap map)
-        {
-            KPair? existing = map.Entries.FirstOrDefault(p => p.Key is KText k && k.Value == skillId);
-            if (mastered)
-            {
-                if (existing != null && existing.Value is KBool b)
-                {
-                    b.Value = true;
-                }
-                else if (existing == null)
-                {
-                    map.Entries.Add(new KPair
-                    {
-                        Key = new KText { Value = skillId },
-                        Value = new KBool { Value = true },
-                    });
-                }
-            }
-            else if (existing != null)
-            {
-                map.Entries.Remove(existing);
-            }
-        }
-
-        if (resume.Find("GrantedSkillIDs") is KSequence granted)
-        {
-            bool hasGranted = granted.Items.OfType<KText>().Any(t => t.Value == skillId);
-            if (mastered && !hasGranted)
-            {
-                granted.Items.Add(new KText { Value = skillId });
-            }
-            else if (!mastered && hasGranted)
-            {
-                granted.Items.RemoveAll(item => item is KText t && t.Value == skillId);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Grants ONLY the non-deprecated skills valid for this Duplicant's actual model (<c>Minion</c> vs <c>BionicMinion</c>)
-    /// and the save's active DLCs.
-    /// </summary>
-    public static int MasterAllValidSkills(ColonySave save, GameObjectRecord dupe, GameCatalog catalog)
-    {
-        string model = SaveContext.GetDuplicantModel(save, dupe);
-        HashSet<string> activeDlcs = SaveContext.GetActiveDlcIds(save);
-        IReadOnlyList<GameCatalog.SkillInfo> validSkills = catalog.GetSkillsFor(model, activeDlcs);
-        var validIds = new HashSet<string>(validSkills.Select(s => s.Id), StringComparer.Ordinal);
-
-        if (validIds.Count == 0) throw new InvalidOperationException("No compatible skills found. Check the installed game catalog.");
-
-        foreach (string skillId in validIds)
-        {
-            SetSkillMastered(dupe, skillId, true);
-        }
-
-        return validIds.Count;
-    }
-
     /// <summary>
     /// Removes any skill from <c>MasteryBySkillID</c> and <c>GrantedSkillIDs</c> that is deprecated or belongs to a
     /// different Duplicant model (e.g. <c>BionicsA1..D2</c> on an organic <c>Minion</c>) or inactive DLC.
@@ -630,42 +566,23 @@ public static partial class DuplicantService
         return removed;
     }
 
-    public static HashSet<string> GetInterests(GameObjectRecord dupe, GameCatalog catalog)
-    {
-        var result = new HashSet<string>(StringComparer.Ordinal);
-        KObj? resume = SaveContext.FindComponent(dupe, "MinionResume");
-        if (resume?.Find("AptitudeBySkillGroup") is KMap map)
-        {
-            var byHash = catalog.SkillGroups.ToDictionary(g => ElementNames.Sdbm(g), g => g);
-            foreach (KPair pair in map.Entries)
-            {
-                if (pair.Key is KObj hs && hs.Find("hash") is KNumber num && pair.Value is KReal r && r.Value > 0)
-                {
-                    if (byHash.TryGetValue((int)num.Signed, out string? group))
-                    {
-                        result.Add(group);
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
     public static void SetInterest(GameObjectRecord dupe, string skillGroup, float aptitude, bool minimum = false)
     {
         KObj? resume = SaveContext.FindComponent(dupe, "MinionResume");
-        if (resume?.Find("AptitudeBySkillGroup") is not KMap map) return;
+        if (!float.IsFinite(aptitude)) throw new ArgumentOutOfRangeException(nameof(aptitude));
+        if (resume?.Find("AptitudeBySkillGroup") is not KMap map)
+            throw new SaveFormatException("MinionResume lacks the aptitude dictionary.");
 
         int targetHash = ElementNames.Sdbm(skillGroup);
         KPair? existing = map.Entries.FirstOrDefault(p => p.Key is KObj hs && hs.Find("hash") is KNumber n && (int)n.Signed == targetHash);
-        if (aptitude > 0f)
+        if (aptitude != 0f)
         {
             if (existing != null && existing.Value is KReal r)
             {
                 r.Value = minimum ? Math.Max(aptitude, r.Value) : aptitude;
             }
-            else if (existing == null)
+            else if (existing != null) throw new SaveFormatException("Expected a numeric aptitude.");
+            else
             {
                 var hsObj = new KObj { TypeName = "HashedString" };
                 hsObj.Members.Add(new KMember

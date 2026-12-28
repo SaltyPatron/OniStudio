@@ -7,7 +7,7 @@ namespace OniSave.Studio;
 public sealed record SuperConfig(int? Level = 1000, bool Skills = true, float? Aptitude = 10,
     bool Heal = true, bool RemoveDrawbacks = true, bool Traits = true, bool RecoveryTag = true,
     bool Buffs = true, float Seconds = 60000, bool Immunities = true, bool Glow = false,
-    SuperOutfit Outfit = SuperOutfit.Cobalt);
+    SuperOutfit Outfit = SuperOutfit.Cobalt, SkillAcquisition Acquisition = SkillAcquisition.Granted);
 
 public sealed record SuperPlan(string[] Traits, string[] Effects, string[] Immunities, string[] Blocked);
 
@@ -64,7 +64,7 @@ public static partial class DuplicantService
         if ((plan.Effects.Length > 0 && effects == null) ||
             (plan.Immunities.Length > 0 && DuplicantModifiers.Effects(dupe, true) == null))
             throw new SaveFormatException("This duplicant lacks saved effects or immunities. Disable that option to continue.");
-        if (config.Skills) MasterAllValidSkills(save, dupe, catalog);
+        if (config.Skills) MasterAllValidSkills(save, dupe, catalog, config.Acquisition);
         if (config.Level is int level)
             foreach (var row in GetAttributeLevels(dupe, catalog))
                 if (catalog.Attributes.Contains(row.AttributeId) && row.Level < level) row.Level = level;

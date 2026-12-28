@@ -50,7 +50,7 @@
                         <Button Content="All Super" Click="MakeAllSuperClick" Margin="0,0,3,4" Padding="6,4"/>
                         <Button Content="All Super Meep" Click="MakeAllSuperSaiyanClick" Margin="3,0,0,4" Padding="6,4"/>
                         <Button Content="Heal All" Click="HealAllClick" Margin="0,0,3,4" Padding="6,4"/>
-                        <Button Content="Master Valid Skills" Click="MasterAllClick" Margin="3,0,0,4" Padding="6,4"/>
+                        <Button Content="Grant Valid Skills" Click="MasterAllClick" Margin="3,0,0,4" Padding="6,4" ToolTip="Free grants for every duplicant. Also converts learned skills to grants."/>
                         <Button Content="Optimize Priorities" Click="OptimizePrioritiesClick" Margin="0,0,3,0" Padding="6,4"/>
                         <Button Content="Stagger Shifts" Click="StaggerShiftsClick" Margin="3,0,0,0" Padding="6,4"/>
                     </UniformGrid>

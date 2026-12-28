@@ -37,6 +37,12 @@ internal static class SuperVerifier
                 foreach (var (id, isBot, original) in ids)
                 {
                     var d = DuplicantService.GetDuplicants(copy).Single(d => SaveContext.GetInstanceId(d) == id);
+                    var skills = catalog.GetSkillsFor(SaveContext.GetDuplicantModel(copy, d), SaveContext.GetActiveDlcIds(copy));
+                    var summary = DuplicantService.SummarizeSkills(copy, d, catalog);
+                    var groups = DuplicantService.GetAptitudes(d, catalog);
+                    if (summary.Granted != skills.Count || summary.Learned != 0 || summary.Expectation != 0 ||
+                        skills.Any(s => s.SkillGroup.Length > 0 && groups.GetValueOrDefault(s.SkillGroup) < new SuperConfig().Aptitude))
+                        throw new InvalidDataException("Compatible skills or interests missing after reload.");
                     if (DuplicantService.GetPersonality(d, catalog) != original ||
                         DuplicantService.GetAccessorySlot(d, "headshape") != meep.HeadShape ||
                         DuplicantService.GetAccessorySlot(d, "eyes") != meep.Eyes ||

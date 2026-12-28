@@ -10,7 +10,7 @@ namespace OniStudio.Views;
 
 public partial class DuplicantsWorkspace
 {
-    private SuperConfig _super = new(Skills: false, Aptitude: null, RemoveDrawbacks: false, Traits: false);
+    private SuperConfig _super = new(RemoveDrawbacks: false, Traits: false);
     private bool _spawnAsMeep;
     private static readonly Lazy<GameCatalog.ThermalLimits> Thermal = new(() =>
         GameCatalog.ReadThermalLimits(GameAssemblies.Load()));
@@ -138,7 +138,14 @@ public partial class DuplicantsWorkspace
         Option("Raise attributes", level.IsEnabled, x => { level.IsEnabled = x; _super = _super with { Level = x ? level.IntValue : null }; });
         Option("Spawn as Meep instead of random", _spawnAsMeep, x => _spawnAsMeep = x);
         Option("All interests", aptitude.IsEnabled, x => { aptitude.IsEnabled = x; _super = _super with { Aptitude = x ? aptitude.FloatValue : null }; });
-        Option("Master compatible skills", _super.Skills, x => _super = _super with { Skills = x });
+        var acquisition = new ComboBox { ItemsSource = new[] { "Keep skills", "Grant compatible skills", "Learn compatible skills" },
+            SelectedIndex = !_super.Skills ? 0 : _super.Acquisition == SkillAcquisition.Granted ? 1 : 2,
+            Margin = new Thickness(0, 4, 12, 4), HorizontalAlignment = HorizontalAlignment.Left };
+        acquisition.SelectionChanged += (_, _) => _super = _super with
+        {
+            Skills = acquisition.SelectedIndex != 0,
+            Acquisition = acquisition.SelectedIndex == 2 ? SkillAcquisition.Learned : SkillAcquisition.Granted
+        };
         Option("Heal and allow rescue", _super.Heal, x => _super = _super with { Heal = x });
         Option("Remove bad traits, stress reactions and bugs", _super.RemoveDrawbacks, x => _super = _super with { RemoveDrawbacks = x });
         Option("Positive traits", _super.Traits, x => _super = _super with { Traits = x }, !bionic);
@@ -148,6 +155,8 @@ public partial class DuplicantsWorkspace
         Option("Glow Stick · emits radiation", _super.Glow, x => _super = _super with { Glow = x },
             !bionic && catalog.GetTraitsFor(null, _session.ActiveDlcs).Any(t => t.Id == "GlowStick"));
         config.Children.Add(numbers);
+        config.Children.Add(acquisition);
+        config.Children.Add(Detail("Grants cost no points or morale and hide hearts. Learning spends points and applies aptitude bonuses and tier costs. XP stays unchanged."));
         config.Children.Add(toggles);
         config.Children.Add(summary);
         config.Children.Add(new Expander { Header = "Inspect traits, effects and modifier values", Content = details });

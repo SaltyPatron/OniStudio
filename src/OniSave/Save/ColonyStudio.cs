@@ -41,6 +41,7 @@ public static class ColonyStudio
     public static void RemoveTrait(GameObjectRecord dupe, string traitId) => DuplicantService.RemoveTrait(dupe, traitId);
     public static HashSet<string> GetMasteredSkills(GameObjectRecord dupe) => DuplicantService.GetMasteredSkills(dupe);
     public static void SetSkillMastered(GameObjectRecord dupe, string skillId, bool mastered) => DuplicantService.SetSkillMastered(dupe, skillId, mastered);
+    public static void SetSkillState(GameObjectRecord dupe, string skillId, SkillAcquisition state) => DuplicantService.SetSkillState(dupe, skillId, state);
     public static int MasterAllSkills(ColonySave save, GameObjectRecord dupe, GameCatalog catalog) => DuplicantService.MasterAllValidSkills(save, dupe, catalog);
     public static HashSet<string> GetInterests(GameObjectRecord dupe, GameCatalog catalog) => DuplicantService.GetInterests(dupe, catalog);
     public static void SetInterest(GameObjectRecord dupe, string skillGroup, float aptitude) => DuplicantService.SetInterest(dupe, skillGroup, aptitude);

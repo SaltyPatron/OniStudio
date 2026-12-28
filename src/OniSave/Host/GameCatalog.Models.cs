@@ -35,7 +35,12 @@ public sealed partial class GameCatalog
         string RequiredDuplicantModel,
         IReadOnlyList<string> RequiredDlcIds,
         IReadOnlyList<string> ForbiddenDlcIds,
-        bool Deprecated);
+        bool Deprecated)
+    {
+        public string[] PriorSkills { get; init; } = [];
+        public string[] GrantingTraits { get; init; } = [];
+        public string[]? BaseGamePriorSkills { get; init; }
+    }
 
     public readonly record struct PersonalityInfo(
         string Id,

@@ -6,6 +6,14 @@ using OniSave.Save;
 using OniSave.Sim;
 using OniSave.Studio;
 
+if (args is ["--grant-compatible", string inputPath, string outputPath, .. var unknown])
+{
+    SkillRepair.Run(inputPath, outputPath, unknown);
+    return;
+}
+if (args is ["--grant-compatible", ..])
+    throw new ArgumentException("Usage: --grant-compatible input.sav new-output.sav [unknown-skill-to-remove ...]");
+
 if (args is ["--inventory", ..])
 {
     if (args.Length is < 2 or > 3)

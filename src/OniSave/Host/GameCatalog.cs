@@ -232,6 +232,8 @@ public sealed partial class GameCatalog
                 .Where(s => !s.Deprecated
                     && (string.IsNullOrEmpty(s.RequiredDuplicantModel) || s.RequiredDuplicantModel.Equals(model, StringComparison.OrdinalIgnoreCase))
                     && IsDlcAllowed(s.RequiredDlcIds, s.ForbiddenDlcIds, activeDlcs))
+                .Select(s => s.BaseGamePriorSkills != null && activeDlcs != null && !activeDlcs.Contains("EXPANSION1_ID")
+                    ? s with { PriorSkills = s.BaseGamePriorSkills } : s)
                 .ToList();
         }
 

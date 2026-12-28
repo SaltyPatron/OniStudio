@@ -31,6 +31,20 @@ The writer stages and reopens each file, comparing the header and uncompressed b
 - **Blueprints** are editable experimental layouts. Electrical loads, port alignment, priming, heat transfer and automation need in-game testing. The two-stage heat tap assumes an external heat source and load.
 - **History, schedules, colony settings, raw inspector and catalog** remain available from the sidebar.
 
+### Duplicant skills
+
+The Skills tab reads the installed tree for the selected duplicant's model and the save's DLC. Hover over a skill for its ID, tier, prerequisites and known granting traits. Set aptitude on a branch independently from its skills. Zero clears the interest. A pink heart appears when aptitude is positive and the skill has no grant.
+
+| State | Saved mastery | Saved grant | Points spent | Skill morale |
+| --- | --- | --- | --- | --- |
+| Unlearned | No | No | 0 | None |
+| Learned | Yes | No | 1 | Requires tier + 1 using the zero-based game tier. Adds group aptitude truncated toward zero. |
+| Granted | Yes | Yes | 0 | No cost or bonus |
+
+The totals cover compatible skills. ONI adds the interest modifier only when its total is positive. Rooms, food, traits and other sources affect the live values separately. **Learn all** can put the duplicant over budget because the editor preserves XP. **Grant all** converts learned skills to grants. The Super preset starts with grants and raises aptitudes to the chosen minimum. Select **Keep skills** to preserve existing mastery and grants.
+
+For an older Super save, use **Grant Valid Skills** on the roster to fill missing compatible grants. Review excluded IDs in the experimental section. Removing known incompatible skills leaves unrecognized mod IDs alone. The command `dotnet run --project src/OniSave.Probe -- --grant-compatible input.sav new-copy.sav` applies both operations, checks a second application and reload, and creates a new file. Append individual unrecognized IDs only when you intend to remove them.
+
 ### Quantities and equipment
 
 **Objects** sets the number of records to create. **Per object** sets the amount on each record. An item stores `PrimaryElement.Units`. Its prefab supplies kilograms per unit and, for food, kcal per unit. Select a measurement in the spawner or edit selected rows in Resources. The editor offers conversions when the installed definitions provide the factors.

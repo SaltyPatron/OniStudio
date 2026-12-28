@@ -40,6 +40,47 @@ public sealed class SuperDuplicantTests
     }
 
     [GameFact(save: true)]
+    public void InterestLearnedAndGrantedSkillsRemainIndependentAcrossWrites()
+    {
+        var save = Latest();
+        var catalog = GameCatalog.Load();
+        var d = Organic(save);
+        var xp = GetExperience(d);
+        var id = SaveContext.GetInstanceId(d);
+        foreach (var skill in GetMasteredSkills(d).Union(GetGrantedSkills(d)))
+            SetSkillState(d, skill, SkillAcquisition.Unlearned);
+        SetSkillState(d, "Farming2", SkillAcquisition.Learned);
+        SetInterest(d, "Farming", 1.99f);
+        var partial = SummarizeSkills(save, d, catalog);
+        Assert.Equal(["Farming1"], partial.MissingPrerequisites);
+        Assert.Equal((1, 0, 1, 2), (partial.Learned, partial.Granted, partial.Morale, partial.Expectation));
+        SetSkillState(d, "Farming1", SkillAcquisition.Learned);
+        SetInterest(d, "Farming", 10);
+        var learned = SummarizeSkills(save, d, catalog);
+        Assert.Empty(learned.MissingPrerequisites);
+        Assert.Equal((2, 0, 20, 3), (learned.Learned, learned.Granted, learned.Morale, learned.Expectation));
+        SetSkillState(d, "Farming2", SkillAcquisition.Granted);
+        SetSkillState(d, "Farming2", SkillAcquisition.Granted);
+        SetSkillState(d, "UnknownModSkill", SkillAcquisition.Granted);
+        var copy = ColonySave.Load(save.Write());
+        var dupe = GetDuplicants(copy).Single(x => SaveContext.GetInstanceId(x) == id);
+        var actual = SummarizeSkills(copy, dupe, catalog);
+        Assert.Equal((1, 1, 10, 1), (actual.Learned, actual.Granted, actual.Morale, actual.Expectation));
+        Assert.Equal(["UnknownModSkill"], actual.OutsideCatalog);
+        Assert.Equal(10f, GetAptitudes(dupe, catalog)["Farming"]);
+        Assert.Equal(xp, GetExperience(dupe));
+        var grants = (KSequence)SaveContext.FindComponent(dupe, "MinionResume")!.Find("GrantedSkillIDs")!;
+        Assert.Single(grants.Items.OfType<KText>(), t => t.Value == "Farming2");
+        SetSkillState(dupe, "Farming2", SkillAcquisition.Learned);
+        Assert.DoesNotContain("Farming2", GetGrantedSkills(dupe));
+        Assert.Contains("Farming2", GetMasteredSkills(dupe));
+        SetInterest(dupe, "Farming", 0);
+        Assert.DoesNotContain("Farming", GetAptitudes(dupe, catalog).Keys);
+        Assert.Equal(0, SummarizeSkills(copy, dupe, catalog).Morale);
+        Assert.Throws<SaveFormatException>(() => SetSkillState(new(), "Farming1", SkillAcquisition.Granted));
+    }
+
+    [GameFact(save: true)]
     public void ClothingAndSuitAreSeparateAndPersistWithoutTouchingUnknownLayers()
     {
         var save = Latest();

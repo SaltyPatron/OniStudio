@@ -4,7 +4,7 @@ namespace OniSave.Host;
 
 public sealed partial class GameCatalog
 {
-    private const int CacheVersion = 21;
+    private const int CacheVersion = 23;
 
     private static readonly JsonSerializerOptions CacheOptions = new()
     {
@@ -38,6 +38,9 @@ public sealed partial class GameCatalog
                 RequiredDlcIds = s.RequiredDlcIds.ToList(),
                 ForbiddenDlcIds = s.ForbiddenDlcIds.ToList(),
                 Deprecated = s.Deprecated,
+                PriorSkills = s.PriorSkills,
+                GrantingTraits = s.GrantingTraits,
+                BaseGamePriorSkills = s.BaseGamePriorSkills,
             }).ToList(),
             SkillGroups = SkillGroups.ToList(),
             Diseases = Diseases.ToList(),
@@ -210,7 +213,7 @@ public sealed partial class GameCatalog
                 s.RequiredDuplicantModel,
                 s.RequiredDlcIds ?? [],
                 s.ForbiddenDlcIds ?? [],
-                s.Deprecated)).ToList();
+                s.Deprecated) { PriorSkills = s.PriorSkills, BaseGamePriorSkills = s.BaseGamePriorSkills, GrantingTraits = s.GrantingTraits }).ToList();
 
             List<PersonalityInfo> personalitySpecs = file.PersonalitySpecs.Select(p => new PersonalityInfo(
                 p.Id,
@@ -330,6 +333,9 @@ public sealed partial class GameCatalog
 
     private sealed class SkillFile
     {
+        public string[] PriorSkills { get; set; } = [];
+        public string[] GrantingTraits { get; set; } = [];
+        public string[]? BaseGamePriorSkills { get; set; }
         public string Id { get; set; } = "";
         public string SkillGroup { get; set; } = "";
         public string Hat { get; set; } = "";

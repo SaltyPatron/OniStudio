@@ -58,6 +58,29 @@ public sealed class CatalogAndSaveTests
             Assert.Equal(catalog.ClothingItems.Count, reloaded!.ClothingItems.Count);
             Assert.Equal(catalog.GeyserSpecs.Count, reloaded.GeyserSpecs.Count);
             Assert.Equal(catalog.BionicBoosters.Count, reloaded.BionicBoosters.Count);
+            foreach (var source in new[] { catalog, reloaded })
+            {
+                var dlcs = new HashSet<string> { "EXPANSION1_ID" };
+                var expansion = source.GetSkillsFor(SaveContext.OrganicModel, dlcs).ToDictionary(s => s.Id);
+                var basic = source.GetSkillsFor(SaveContext.OrganicModel, new HashSet<string>()).ToDictionary(s => s.Id);
+                Assert.DoesNotContain("NAME", expansion.Keys);
+                Assert.NotEqual("Farming1", source.LabelOf("Farming1"));
+                Assert.Equal("Farming", expansion["Farming1"].SkillGroup);
+                Assert.Contains("GrantSkill_Farming1", expansion["Farming1"].GrantingTraits);
+                Assert.True(source.TryGetSkill("Swimming", out var swim));
+                Assert.Contains("GrantSkill_Swimming2", swim.GrantingTraits);
+                Assert.True(source.TryGetSkill("Swimming2", out var swimTwo));
+                Assert.Contains("GrantSkill_Swimming2", swimTwo.GrantingTraits);
+                Assert.Empty(expansion["Farming1"].PriorSkills);
+                Assert.Equal(["Farming1"], expansion["Farming2"].PriorSkills);
+                Assert.Equal(["Farming2"], expansion["Farming3"].PriorSkills);
+                Assert.DoesNotContain("Researching3", expansion.Keys);
+                Assert.Contains("Researching3", basic.Keys);
+                Assert.Equal(["Hauling1"], basic["ThermalSuits"].PriorSkills);
+                Assert.Equal(["Hauling1", "RocketPiloting1"], expansion["ThermalSuits"].PriorSkills);
+                foreach (var tree in new[] { basic, expansion })
+                    Assert.All(tree.Values.SelectMany(s => s.PriorSkills), id => Assert.Contains(id, tree.Keys));
+            }
         }
         finally
         {
