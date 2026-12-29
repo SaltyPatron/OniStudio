@@ -40,7 +40,19 @@ The script checks out that exact local commit in a fresh directory under `artifa
 
 After pushing the reviewed commit, add `-ReportToGitHub` to send a separate `oni-studio/windows-local` commit status through the authenticated GitHub CLI. It reports the test and walkthrough counts and package result. The GitHub Actions result remains independent. Do not run unreviewed contributor code on a machine with personal files or credentials.
 
-For a registered Actions runner, the manual **CI** workflow can target a dedicated disposable runner with the `self-hosted`, `Windows`, `X64` and `oni-studio` labels. The runner must be available to this repository. Pull requests and pushes in this workflow continue to use GitHub-hosted workers. GitHub must first accept the job for dispatch.
+## Install the Windows Actions service
+
+Use a dedicated Windows x64 build machine with Git, PowerShell 7.4+ and GitHub CLI on the machine PATH. Authenticate `gh` as an administrator of `SaltyPatron/OniStudio`. From the repository root in elevated PowerShell, run
+
+```powershell
+pwsh -NoProfile -File .\deploy\Install-OniRunner.ps1
+```
+
+Add `-CheckOnly` for a read-only preflight without elevation. The installer checks the official runner ZIP against GitHub’s SHA-256, sets the repository to require maintainer approval for all external fork workflows, then registers a persistent service under `C:\Program Files\OniStudioRunner`. It uses Network Service, starts at boot and checks that GitHub sees all four labels (`self-hosted`, `Windows`, `X64`, `oni-studio`). Repeating the command checks the matching installation and starts the service if stopped. It refuses to replace a different registration.
+
+Main pushes, manual **CI** runs on main with `self_hosted` selected, and editor draft builds on main or version tags use the service. The workflows install .NET 10 in its tool cache. Other branches and pull requests use GitHub-hosted Windows workers. Check the test summary for skipped cases when the service lacks access to game files or colonies. The service does not run the interactive editor walkthrough.
+
+This is a public repository. A contributor can propose workflow changes that target a different runner. Review all workflow changes before approving fork runs. Keep personal data and credentials off the build machine. See [GitHub’s guidance on self-hosted runners](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
 ## Exercise the actual downloads
 

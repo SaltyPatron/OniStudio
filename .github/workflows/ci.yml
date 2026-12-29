@@ -8,26 +8,28 @@ on:
   workflow_dispatch:
     inputs:
       self_hosted:
-        description: 'Use the dedicated disposable OniStudio Windows runner for this reviewed revision'
+        description: 'Use the OniStudio Windows service for reviewed main builds'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   build-and-test:
-    # PRs and pushes always use GitHub-hosted workers. A manual dispatch can opt in.
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.self_hosted && fromJSON('["self-hosted","Windows","X64","oni-studio"]') || 'windows-latest' }}
+    # Keep fork and branch checks off the persistent service.
+    runs-on: ${{ github.repository == 'SaltyPatron/OniStudio' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.self_hosted)) && fromJSON('["self-hosted","Windows","X64","oni-studio"]') || 'windows-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}\dotnet
         with:
           dotnet-version: 10.0.x
 
