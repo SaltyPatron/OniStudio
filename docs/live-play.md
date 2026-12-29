@@ -4,6 +4,10 @@ Use a spare colony. [Install Live and connect the MCP server](../src/OniStudio.L
 
 Start paused. Note the ONI build, DLC, mods, world, simulation clock and crew. Use global coordinates on the visible asteroid. Keep a checkpoint before an experiment. A timeout leaves the outcome unknown, so inspect the target before retrying.
 
+Use [compact reads and orders](../src/OniStudio.LiveMod/README.md#compact-reads-and-orders) for routine play. Launch each host with its own `--live --profile play` process. They share the colony and its clock. Delegate pause and resume to one operator and use distinct watch owners. For the detailed inspection and observer tools later in this guide, launch with `--profile debug` alongside `--live`.
+
+To compare full and compact responses, run `./tests/Test-OniEfficientPlay.ps1 -X 104 -Y 208` from a checkout with a built server. Substitute the lower left of a visible area. The test decodes each map and compares its fields against the paused game, then reports UTF-8 bytes per stdio reply. `./tests/Test-OniConcurrentClients.ps1` advances a paused test colony for about two simulated seconds. It uses separate processes, an overlapping request ID, a watch wait and a resume order, then checks that the first client stays connected when the second exits.
+
 ## Watch a reservoir before digging
 
 Inspect the pool floor and the layer supporting it with `region`. Check material, strength, damage, queued digs and adjacent liquid mass. Use `routes_to` to verify a repair route. A construction plan can add its own excavation. Review both layers in `tooltips_at`.

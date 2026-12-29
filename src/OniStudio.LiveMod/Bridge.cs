@@ -63,6 +63,7 @@ internal static partial class Bridge
             inbox = new RequestInbox(folder);
             outbox = new ReplyOutbox(folder, message => Debug.LogWarning("Oni Studio Live " + message));
             LiveEvents.Start(folder, menu);
+            PublishCapabilities(execute.Method.DeclaringType.Assembly);
             File.WriteAllText(Marker, session);
             Debug.Log("Oni Studio Live ready at " + (menu ? "main menu" : "colony") + ". Ctrl+F8 to disconnect.");
         }
@@ -191,6 +192,21 @@ internal static partial class Bridge
             Debug.LogWarning("Oni Studio Live request failed. " + ex);
         }
         catch (Exception ex) { Debug.LogWarning("Oni Studio Live stopped. " + ex); Close(); }
+    }
+
+    private static void PublishCapabilities(System.Reflection.Assembly handler)
+    {
+        var info = handler.GetType("OniStudio.Live.DispatchInfo", true);
+        string Read(string name) => (string)info.GetField(name,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetRawConstantValue();
+        if (Read("Version") != DispatchInfo.Version)
+            throw new InvalidOperationException("The update needs a matching development host. Install it and restart ONI.");
+        string path = Path.Combine(folder, "capabilities.json");
+        var data = new { session, version = DispatchInfo.Version, handler = handler.ManifestModule.ModuleVersionId,
+            commands = (Read("Commands") + " session_status events list_saves load_save step hud").Split(' ') };
+        File.WriteAllText(path + ".tmp", JsonConvert.SerializeObject(data));
+        if (File.Exists(path)) File.Replace(path + ".tmp", path, null);
+        else File.Move(path + ".tmp", path);
     }
 
     private static void Reply(JObject command, object result, string error)

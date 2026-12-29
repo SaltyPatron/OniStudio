@@ -27,7 +27,7 @@ Example client configuration for live play, with the path adjusted to the extrac
   "mcpServers": {
     "oni-studio": {
       "command": "C:\\Tools\\OniStudioLiveTools\\McpTool\\OniStudio.Mcp.exe",
-      "args": ["--live"]
+      "args": ["--live", "--profile", "play"]
     }
   }
 }
@@ -36,6 +36,45 @@ Example client configuration for live play, with the path adjusted to the extrac
 Enable **Oni Studio Live** in ONI’s Mods menu and follow ONI’s prompt. The bridge starts off. At the main menu or inside a colony, press **Ctrl+F8** to toggle local access. The main menu button also offers **Connect & remember** to connect immediately and on subsequent launches. **Use manual** turns off future automatic connections. **Disconnect** ends the current session. Anyone running local software under your account can access a connected session.
 
 **Ready** means the bridge is accepting commands. **Linked** means it received a valid request this session. A persistent MCP client configured with `--live` can start before the game. It watches for a session and sends a read-only handshake. No AI model starts automatically. Your MCP host decides what to do next. The one-shot PowerShell helper disables this extra background handshake.
+
+The `play` profile exposes ordinary gameplay and independent watches. Choose `debug` for additional diagnostics, recording and tools such as `tooltips_at`. Choose `sandbox` for cheats and scripted cues. Bare `--live` keeps the full set for existing clients. The profile controls this server process and does not change ONI's sandbox setting. In PowerShell use `./Invoke-OniTool.ps1 -Profile play -Name tools/list`.
+
+Run a separate stdio server per client. They share one game. Give each client's watches a distinct owner string and coordinate game speed, pause and orders. The mod processes one request per Unity frame. Closing a client leaves other clients and active watches running. A new save listing invalidates earlier selection IDs across clients.
+
+Check `session_status.compatible` after connecting. A missing or mismatched capability manifest blocks live orders. Compare `expectedVersion`, `modVersion` and `handlerId`, then install the matching pair and restart ONI and the client. On connection or action reload, refresh `tools/list` if the client ignores list-change notifications.
+
+## Compact reads and orders
+
+The defaults keep the full readings. Add these fields to reduce replies for specific decisions.
+
+| Tool | Options |
+| --- | --- |
+| `region`, `fluids` | `mode="layout"` returns a legend and rows. Use `full` for mass, temperature, damage, germs or last flow packets. |
+| `list_saves` | `query` matches part of a filename or colony name. `manualOnly` omits autosaves. `latestOnly` keeps the newest match per colony. `limit` returns the newest matches first. |
+| `buildings`, `tech_tree` | Filter buildings with `researchedOnly` or a menu `category` such as `Base`. Set `availableOnly` for incomplete technologies with all prerequisites complete. |
+| `supplies`, `day_reports` | Use `itemsOnly` for prefab tags or `tag` for one exact inventory ID. Select a report by its `day` field or request `lastDays`. |
+| `behavior`, `skill_tree` | Choose a behavior `section` from `work`, `chore`, `vitals`, `machines` or `all`. Use `brief` for skill identity, mastery and eligibility. |
+| `worksite` | `excludeStructural` skips ladders and plain cell-occupying structures, including plans. Planting plots and storage remain visible. |
+| `colony_status`, watch waits | Status includes positions and active diagnostics. `includeStatus` on either watch wait adds a subsequent `colony` read or a `statusError`. Compare clocks if play continued. |
+| `choose_setup` | A reroll returns the refreshed `after.crew` or a `readError` if the screen changed. |
+
+Where the schema offers `compact`, it removes null object fields while preserving array positions. `precision` rounds decimal measurements to 0–6 places in the client reply. Original game values and integer IDs stay intact. Layout mode omits measurements.
+
+Rectangles start at the lower left and span 1–32 cells on each axis. Read `layout.rows` from the top down, splitting each row into symbols of `symbolWidth` characters. Repeated `?` marks hidden cells. Repeated `.` marks visible cells with no fluid or pipe. Look up other symbols in `legend` for terrain, solidity, foundation, building, excavation and buried-item markers, or for fluid phase, element, pipe network and contents.
+
+Use a visible area and substitute coordinates, IDs and materials from your colony.
+
+```powershell
+./Invoke-OniTool.ps1 -Profile play -Name region -Arguments @{x=70;y=124;width=16;height=4;mode='layout'}
+./Invoke-OniTool.ps1 -Profile play -Name dig -Arguments @{x=70;y=124;width=4;height=2}
+./Invoke-OniTool.ps1 -Profile play -Name build -Arguments @{
+    x=75;y=126;toX=72;toY=126;prefab='Wire';materials='Cuprite';connect='Electrical'
+}
+```
+
+Pair `width` and `height` on `dig`, `mop` or `sweep`. Pair `toX` and `toY` on `build` for a horizontal or vertical line of 2–32 one-cell plans, including both endpoints. Optional `connect` joins a complete run of the specified utility. Check `connection.error` and read back `lines[].includingPlans` with `utilities_at`. A partial run leaves accepted plans in place.
+
+Use `order_targets` for visible IDs, layers and eligibility in a rectangle. Pass 1–128 individual orders to `batch_orders`. Each row has `action` plus the single-target arguments for `dig`, `mop`, `sweep`, `build`, `plant`, `harvest`, `set_priority`, `deconstruct`, `order_priority` or `cancel_order`. The server validates the batch shape before dispatch. ONI applies orders sequentially and checks each live target. Failures identify the zero-based row index or rectangle coordinates. Inspect `accepted`, `failed` and `failures` before retrying. Accepted orders still require duplicant work.
 
 ## Load and check a colony
 

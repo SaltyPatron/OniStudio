@@ -116,6 +116,11 @@ internal static class NewGameOrders
         if (args.Value<int?>("screen") != screen || choice == null || !choices.TryGetValue(choice, out var run))
             throw new ArgumentException("Setup screen or option changed. Check new_game_status.");
         run();
+        if (choice.StartsWith("reroll_", StringComparison.Ordinal))
+        {
+            try { return new { stage, screen, choice, accepted = true, after = Execute(game, "new_game_status", new JObject()) }; }
+            catch (Exception ex) { return new { stage, screen, choice, accepted = true, readError = ex.GetBaseException().Message }; }
+        }
         return new { stage, screen, choice, accepted = true };
     }
 }

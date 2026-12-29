@@ -30,10 +30,14 @@ internal static class Actions
         var speed = SpeedControlScreen.Instance;
         var clock = GameClock.Instance;
         var cluster = ClusterManager.Instance;
+        if ((name is "dig" or "mop" or "sweep") && (args["width"] != null || args["height"] != null)
+            || name == "build" && (args["toX"] != null || args["toY"] != null || args["connect"] != null))
+            return BulkOrders.Place(game, name, args, folder);
         if (name == "resume" || name == "speed" || name == "assign_equipment" || name == "dig" || name == "build" || name == "move_to")
             ScreenState.RequireClear();
         switch (name)
         {
+            case "batch_orders": return BulkOrders.Batch(game, args, folder);
             case "cluster_status": return ClusterWatch.Summary();
             case "runtime_inventory": return RuntimeInventory.Read();
             case "registry_entries": return RuntimeInventory.Entries(args);
@@ -152,11 +156,19 @@ internal static class Actions
             case "record": return Capture.Begin(game, folder, Int(args, "seconds", 1, 120), Int(args, "fps", 1, int.MaxValue));
             case "stop_recording": return Capture.Stop();
             case "buildings":
-                return Assets.BuildingDefs.Where(Available).Select(b => new
+            {
+                string category = args.Value<string>("category");
+                var menu = category == null ? null : TUNING.BUILDINGS.PLANORDER
+                    .Where(p => p.category == new HashedString(category))
+                    .SelectMany(p => p.buildingAndSubcategoryData).Select(p => p.Key).ToArray();
+                if (menu != null && menu.Length == 0) throw new ArgumentException("Unknown or empty build menu category.");
+                return Assets.BuildingDefs.Where(b => Available(b) && (menu == null || menu.Contains(b.PrefabID)))
+                    .Select(b => new
                 {
                     id = b.PrefabID, b.WidthInCells, b.HeightInCells, slots = b.MaterialCategory,
                     researched = Db.Get().TechItems.IsTechItemComplete(b.PrefabID)
-                }).ToArray();
+                }).Where(b => !args.Value<bool>("researchedOnly") || b.researched).ToArray();
+            }
             case "materials":
             case "build":
             case "replace_tile":
@@ -260,6 +272,7 @@ internal static class Actions
                 return new { ordered = "deconstruct", cell, id };
             }
             case "camera": return Frame(Cell(args), Int(args, "size", 3, 60));
+            case "order_targets":
             case "fluids":
             case "worksite":
             case "region":
@@ -269,6 +282,10 @@ internal static class Actions
                 int h = Int(args, "height", 1, Math.Min(32, Grid.HeightInCells - y));
                 var cells = new List<object>();
                 var seen = new HashSet<int>();
+                string mode = args.Value<string>("mode") ?? "full";
+                if (mode != "full" && (mode != "layout" || (name != "region" && name != "fluids")))
+                    throw new ArgumentException("Choose full or layout on a region or fluids query.");
+                var layout = mode == "layout" ? new Layout(x, y, w, h) : null;
                 var markers = name == "region" ? game.GetComponent<EntombedItemVisualizer>() : null;
                 if (name == "region" && markers == null)
                     throw new InvalidOperationException("Buried item markers are unavailable.");
@@ -277,19 +294,41 @@ internal static class Actions
                 {
                     int cell = Grid.XYToCell(i, j);
                     if (!Visible(cell)) continue;
+                    if (name == "order_targets")
+                    {
+                        BulkOrders.Targets(cell, i, j, cells, seen);
+                        continue;
+                    }
                     if (name == "fluids")
                     {
+                        if (layout != null) { layout.Add(i, j, UtilityReadings.FluidLayout(game, cell)); continue; }
                         var fluid = UtilityReadings.Fluids(game, cell, i, j);
                         if (fluid != null) cells.Add(fluid);
                         continue;
                     }
                     var building = Grid.Objects[cell, (int)ObjectLayer.Building];
+                    if (layout != null)
+                    {
+                        layout.Add(i, j, new { element = Grid.Element[cell].id.ToString(), solid = Grid.Solid[cell],
+                            foundation = Grid.Foundation[cell], digOrdered = HasDigOrder(cell),
+                            buriedItem = markers.IsEntombedItem(cell),
+                            building = building == null ? null : building.GetComponent<KPrefabID>()?.PrefabTag.Name });
+                        continue;
+                    }
                     if (name == "worksite")
                     {
                         if (building == null || !seen.Add(building.GetInstanceID())) continue;
                         var built = building.GetComponent<BuildingComplete>();
                         var construction = building.GetComponent<BuildingUnderConstruction>();
                         if (built == null && construction == null) continue;
+                        var definition = built == null ? construction.Def : built.Def;
+                        if (args.Value<bool>("excludeStructural"))
+                        {
+                            var prefab = definition.BuildingComplete;
+                            if (prefab.GetComponent<Ladder>() != null ||
+                                (prefab.GetComponent<SimCellOccupier>() != null && prefab.GetComponent<PlantablePlot>() == null &&
+                                 prefab.GetComponent<Storage>() == null)) continue;
+                        }
                         var storage = building.GetComponent<Storage>();
                         var room = built == null ? null : game.roomProber.GetRoomOfGameObject(building);
                         int anchor = Grid.PosToCell(building);
@@ -297,7 +336,7 @@ internal static class Actions
                         ushort network = game.circuitManager.GetCircuitID(anchor);
                         cells.Add(new
                         {
-                            x = bx, y = by, prefab = (built == null ? construction.Def : built.Def).PrefabID,
+                            x = bx, y = by, prefab = definition.PrefabID,
                             complete = built != null, room = room?.GetProperName(),
                             operational = built?.GetComponent<Operational>()?.IsOperational,
                             circuitAtAnchor = network == ushort.MaxValue ? (int?)null : network,
@@ -322,6 +361,7 @@ internal static class Actions
                         building = building == null ? null : building.GetComponent<KPrefabID>()?.PrefabTag.Name
                     });
                 }
+                if (layout != null) return new { seconds = clock.GetTimeAsDouble(), world = cluster.activeWorldId, layout = layout.Encode() };
                 if (name == "fluids") return new { seconds = clock.GetTimeAsDouble(), world = cluster.activeWorldId, cells };
                 return cells;
             }

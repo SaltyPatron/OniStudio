@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using HarmonyLib;
 using Newtonsoft.Json.Linq;
 
@@ -88,18 +89,30 @@ internal static class MenuOrders
         return null;
     }
 
-    private static object List()
+    private static object List(JObject args)
     {
         Choices.Clear();
         var rows = new List<object>();
-        foreach (var entry in SaveLoader.GetAllFiles(true))
+        bool latest = args.Value<bool>("latestOnly");
+        string query = args.Value<string>("query");
+        int limit = args["limit"] == null ? int.MaxValue : Actions.Int(args, "limit", 1, int.MaxValue);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var files = SaveLoader.GetAllFiles(true).AsEnumerable();
+        if (latest || args["limit"] != null) files = files.OrderByDescending(e => e.timeStamp)
+            .ThenBy(e => e.path, StringComparer.Ordinal);
+        foreach (var entry in files)
         {
+            if (rows.Count == limit) break;
             string file = Path.GetFileName(entry.path);
+            bool match = query == null || file.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
             try
             {
                 var data = SaveGame.GetFileInfo(entry.path);
-                if (data == null) { rows.Add(new { file, problem = "Unreadable or unsupported save" }); continue; }
+                if (data == null) { if (match) rows.Add(new { file, problem = "Unreadable or unsupported save" }); continue; }
                 var info = data.second;
+                if (!match && (info.baseName ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (args.Value<bool>("manualOnly") && info.isAutoSave) continue;
+                if (latest && !seen.Add(info.colonyGuid == Guid.Empty ? entry.path : info.colonyGuid.ToString("N"))) continue;
                 var problem = Problem(data.first, info);
                 string id = null;
                 if (problem == null)
@@ -110,7 +123,7 @@ internal static class MenuOrders
                 rows.Add(new { id, file, info.baseName, info.numberOfCycles, info.numberOfDuplicants, info.isAutoSave,
                     cloud = SaveLoader.IsSaveCloud(entry.path), modifiedUtc = entry.timeStamp, problem });
             }
-            catch (Exception ex) { rows.Add(new { file, problem = ex.GetBaseException().GetType().Name }); }
+            catch (Exception ex) { if (match) rows.Add(new { file, problem = ex.GetBaseException().GetType().Name }); }
         }
         return rows;
     }
@@ -124,7 +137,7 @@ internal static class MenuOrders
                 throw new InvalidOperationException("Use the in-game controls to change MCP access.");
             return ScreenState.Choose(args.Value<int>("dialog"), args.Value<int>("button"));
         }
-        if (name == "list_saves") return List();
+        if (name == "list_saves") return List(args);
         if (name != "load_save") throw new InvalidOperationException("Load a colony first.");
         string blocker = LiveMenu.Blocker(topLevel);
         if (blocker != null) throw new InvalidOperationException("Menu blocked by " + blocker);

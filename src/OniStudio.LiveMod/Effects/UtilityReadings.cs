@@ -118,6 +118,25 @@ internal static class UtilityReadings
         };
     }
 
+    private static object PipeLayout(ConduitFlow flow, int cell)
+    {
+        if (!flow.HasConduit(cell)) return null;
+        var contents = flow.GetContents(cell);
+        return new { network = flow.GetNetwork(flow.GetConduit(cell))?.id,
+            element = contents.mass > 0 ? contents.element.ToString() : null };
+    }
+
+    internal static object FluidLayout(Game game, int cell)
+    {
+        var liquidPipe = PipeLayout(game.liquidConduitFlow, cell);
+        var gasPipe = PipeLayout(game.gasConduitFlow, cell);
+        var e = Grid.Element[cell];
+        bool fluid = (e.IsLiquid || e.IsGas) && Grid.Mass[cell] > 0;
+        if (!fluid && liquidPipe == null && gasPipe == null) return null;
+        return new { element = fluid ? e.id.ToString() : null,
+            phase = !fluid ? null : e.IsLiquid ? "liquid" : "gas", liquidPipe, gasPipe };
+    }
+
     internal static object Fluids(Game game, int cell, int x, int y)
     {
         var liquidPipe = Pipe(game.liquidConduitFlow, cell);

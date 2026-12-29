@@ -24,6 +24,7 @@ internal static partial class Bridge
             var action = (Func<Game, string, JObject, string, object>)Delegate.CreateDelegate(
                 typeof(Func<Game, string, JObject, string, object>), method);
             var version = assembly.GetName().Name;
+            PublishCapabilities(assembly);
             execute = action;
             ActionVersion = version;
             LiveEvents.Add("actions_updated", new { version });

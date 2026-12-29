@@ -30,16 +30,25 @@ internal static partial class Live
 
     // Persistent stdio clients may initialize before ONI starts. A new session
     // gets a read-only handshake. No orders are stored or replayed on reconnect.
-    internal static async Task Watch(CancellationToken token)
+    internal static Capabilities Inventory() => Capabilities.Read(Root, FindSession(Root));
+
+    internal static async Task Watch(CancellationToken token, Action? changed = null)
     {
         Directory.CreateDirectory(Root);
         using var signal = new FileSignal(Root, "current");
         string? linked = null;
+        var previous = Inventory();
         while (!token.IsCancellationRequested)
         {
             try
             {
                 var current = FindSession(Root);
+                var now = Capabilities.Read(Root, current);
+                if (previous.Session != now.Session || previous.Handler != now.Handler || previous.Version != now.Version)
+                {
+                    previous = now;
+                    changed?.Invoke();
+                }
                 if (current == null) linked = null;
                 else if (current != linked)
                 {
@@ -64,9 +73,11 @@ internal static partial class Live
         int seconds = wait ? args["timeoutSeconds"]!.GetValue<int>() : 0;
         if (wait && seconds is < 1 or > 300) throw new ArgumentOutOfRangeException("timeoutSeconds", "Choose 1 to 300 seconds.");
         if (name == "wait_for_events") return await WaitForChange("events", "events.jsonl", seconds, args["after"]!.GetValue<int>(), token);
-        if (name == "wait_for_watch") return await WaitForChange("watch_status", "watch.signal", seconds, null, token);
+        if (name == "wait_for_watch") return await WaitForChange("watch_status", "watch.signal", seconds, null, token,
+            includeStatus: args["includeStatus"]?.GetValue<bool>() == true);
         if (name == "wait_for_watch_id") return await WaitForChange("watch_read", "watch.signal", seconds, null, token,
-            new JsonObject { ["owner"] = args["owner"]!.DeepClone(), ["watchId"] = args["watchId"]!.DeepClone() });
+            new JsonObject { ["owner"] = args["owner"]!.DeepClone(), ["watchId"] = args["watchId"]!.DeepClone() },
+            args["includeStatus"]?.GetValue<bool>() == true);
         if (wait) Directory.CreateDirectory(Root);
         using var signal = wait ? new FileSignal(Root, "current") : null;
         long deadline = Environment.TickCount64 + (wait ? seconds : 8) * 1000L;
@@ -89,7 +100,7 @@ internal static partial class Live
         return new JsonObject { ["result"] = new JsonObject
         {
             ["connected"] = false, ["canLoad"] = false, ["scene"] = "disconnected",
-            ["timedOut"] = wait, ["message"] = Enable
+            ["timedOut"] = wait, ["message"] = Enable, ["expectedVersion"] = Capabilities.Expected
         }};
     }
 
@@ -100,7 +111,18 @@ internal static partial class Live
         TimeSpan Remaining() => TimeSpan.FromMilliseconds(Math.Max(1, deadline - Environment.TickCount64));
         var reply = (await Send(session, "session_status", new(), Remaining(), token)).AsObject();
         var status = reply["result"]!.AsObject();
+        var info = Capabilities.Read(Root, session);
+        status["modVersion"] = info.Version;
+        status["expectedVersion"] = Capabilities.Expected;
+        status["handlerId"] = info.Handler;
+        status["compatible"] = info.Matched;
         status["canPlay"] = false;
+        if (!info.Matched || !info.Allows("ui_state"))
+        {
+            status["canLoad"] = false;
+            status["blocker"] = !info.Matched ? info.Problem : "Missing ui_state in active handler.";
+            return reply;
+        }
         if (status["scene"]?.ToString() != "colony") return reply;
         var ui = await Send(session, "ui_state", new(), Remaining(), token);
         var state = ui["result"]!.AsObject();
@@ -114,9 +136,26 @@ internal static partial class Live
         return reply;
     }
 
-    private static async Task<JsonNode> WaitForChange(string tool, string file, int seconds, int? after, CancellationToken token, JsonObject? query = null)
+    private static async Task<JsonNode> WaitForChange(string tool, string file, int seconds, int? after, CancellationToken token,
+        JsonObject? query = null, bool includeStatus = false)
     {
         string session = FindSession(Root) ?? throw new InvalidOperationException(Enable);
+        async Task<JsonNode> Finish(JsonNode watch)
+        {
+            if (!includeStatus) return watch;
+            var page = watch["result"]!;
+            try
+            {
+                if (FindSession(Root) != session) throw new InvalidOperationException("Session changed after watch read.");
+                var status = await Send(session, "colony_status", new(), TimeSpan.FromSeconds(8), token);
+                page["colony"] = status["result"]!.DeepClone();
+            }
+            catch (Exception e) when (!token.IsCancellationRequested)
+            {
+                page["statusError"] = e.GetBaseException().Message;
+            }
+            return watch;
+        }
         using var signal = new FileSignal(Path.Combine(Root, session), file);
         string? watchId = null;
         long deadline = Environment.TickCount64 + seconds * 1000L;
@@ -135,7 +174,7 @@ internal static partial class Live
             {
                 string? id = page["id"]?.ToString();
                 if (watchId != null && id != watchId) throw new InvalidOperationException("Watch replaced. Read watch_status.");
-                if (page["state"]?.ToString() != "watching") return reply;
+                if (page["state"]?.ToString() != "watching") return await Finish(reply);
                 watchId = id;
             }
             int remaining = (int)(deadline - Environment.TickCount64);
@@ -143,7 +182,7 @@ internal static partial class Live
             {
                 if (FindSession(Root) != session) throw new InvalidOperationException("Session changed. Reset the event cursor.");
                 page["timedOut"] = true;
-                return reply;
+                return await Finish(reply);
             }
         }
     }
@@ -165,6 +204,14 @@ internal static partial class Live
 
     private static async Task<JsonNode> Send(string session, string name, JsonObject args, TimeSpan timeout, CancellationToken token)
     {
+        if (name != "session_status")
+        {
+            var info = Capabilities.Read(Root, session);
+            if (!info.Allows(name)) throw new InvalidOperationException(info.Matched
+                ? $"Connected ONI handler does not implement {name}." : info.Problem);
+            if (name == "batch_orders" && args["orders"]!.AsArray().Any(order => !info.Allows(order!["action"]!.GetValue<string>())))
+                throw new InvalidOperationException("A batch action is unavailable on the current handler.");
+        }
         string folder = Path.Combine(Root, session);
         string id = Guid.NewGuid().ToString("N");
         string prefix = Path.Combine(folder, id);

@@ -8,7 +8,9 @@ Build just the server package with `pwsh -File src/OniStudio.Mcp/package.ps1` fr
 | --- | --- |
 | None | Installed categories, prefabs, elements and recipes |
 | `--save "C:\Saves\Colony.sav"` | Catalog plus a read-only snapshot of one local file taken at startup |
-| `--live` | Catalog plus control of the connected game, including actions that alter the colony |
+| `--live --profile play` | Colony setup, normal orders, compact reads and independent watches |
+| `--live --profile debug` | Adds inspection, recording and troubleshooting controls without direct stat edits, cues or ultra speed |
+| `--live --profile sandbox` or `--live` | Complete catalog, including cheats and cue playback |
 
 You can combine the snapshot and live options. The snapshot stays fixed while the game advances. Use a trusted MCP client. Its model provider may receive returned data.
 
@@ -19,13 +21,17 @@ For gameplay, install [Oni Studio Live](../OniStudio.LiveMod/README.md) separate
   "mcpServers": {
     "oni-studio": {
       "command": "C:\\Tools\\OniStudioMcp\\McpTool\\OniStudio.Mcp.exe",
-      "args": ["--live"]
+      "args": ["--live", "--profile", "play"]
     }
   }
 }
 ```
 
-The server can start before the game. Call `session_status` to check the connection. After a colony loads, read `cluster_status`, set a `watch_start` condition and use `wait_for_watch` to let the game run between decisions. The [live tools guide](../OniStudio.LiveMod/README.md#control-model-usage) covers thresholds, gameplay, recording and measuring token usage.
+The server can start before ONI. Check `session_status` for the profile, expected version, connected version, handler ID and compatibility. While disconnected, `tools/list` describes the selected profile. After connection the server intersects it with the active handler's commands. Missing or mismatched manifests leave status, connection waits and offline tools available. Install the matching pair and restart the host and game. Persistent clients receive `notifications/tools/list_changed` on session or handler changes unless launched with `--no-watch`. Refresh discovery in clients that cache schemas.
+
+Give each host its own stdio process. They share the game's session, clock, orders and menu selection. The bridge takes one request per Unity frame. Closing one client leaves the others connected. Use distinct owner labels with `watch_create` and keep the returned ID for `wait_for_watch_id`. Coordinate pause and resume between clients. Profiles restrict discovery and calls within one process. Any local client with access to the game folder can launch another server.
+
+For small replies, see [maps, filters and orders](../OniStudio.LiveMod/README.md#compact-reads-and-orders). The [live tools guide](../OniStudio.LiveMod/README.md#control-model-usage) covers thresholds, gameplay, recording and measuring token usage.
 
 With `--save path.sav`, take an instance ID from `save_colony` and pass it to `save_dupe` as `dupe`. Choose one `section` per request.
 

@@ -9,7 +9,7 @@ internal static class MealChoices
 {
     private static IEnumerable<string> Foods() =>
         DiscoveredResources.Instance.GetDiscoveredResourcesFromTag(GameTags.Edible)
-            .Where(t => Assets.GetPrefab(t)?.GetComponent<Edible>() != null)
+            .Where(t => Assets.TryGetPrefab(t)?.GetComponent<Edible>() != null)
             .Select(t => t.Name).OrderBy(name => name, StringComparer.Ordinal);
 
     private static ConsumableConsumer Diet(MinionIdentity identity)

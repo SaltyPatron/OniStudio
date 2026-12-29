@@ -1,11 +1,14 @@
 # Shared stdio connection for the live integration scripts. Dot-source after setting $Server.
-$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Server).Path, '--live --no-watch')
-$start.UseShellExecute = $false
-$start.CreateNoWindow = $true
-$start.RedirectStandardInput = $true
-$start.RedirectStandardOutput = $true
-$client = [Diagnostics.Process]::Start($start)
-
+param([ValidateSet('play','debug','sandbox')][string]$LiveProfile = 'sandbox')
+function Start-OniTestClient {
+    $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Server).Path, "--live --no-watch --profile $LiveProfile")
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    [Diagnostics.Process]::Start($start)
+}
+$client = Start-OniTestClient
 
 $script:serial = 100
 

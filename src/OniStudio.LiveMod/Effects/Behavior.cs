@@ -100,6 +100,10 @@ internal static class Behavior
                     var flags = resume.GetSkillMasteryConditions(s.Id);
                     bool mastered = resume.HasMasteredSkill(s.Id);
                     bool granted = resume.HasBeenGrantedSkill(s.Id);
+                    bool canLearn = !mastered && resume.CanMasterSkill(flags);
+                    var conditions = flags.Select(f => f.ToString()).ToArray();
+                    if (args.Value<bool>("brief"))
+                        return (object)new { id = s.Id, name = s.Name, mastered, granted, canLearn, conditions };
                     resume.AptitudeBySkillGroup.TryGetValue(s.skillGroup, out float aptitude);
                     return new
                     {
@@ -108,9 +112,9 @@ internal static class Behavior
                         grantIcon = granted ? resume.GetSkillGrantSourceIcon(s.Id)?.name : null,
                         moraleFromInterest = mastered && !granted ? (int)aptitude : 0,
                         moraleNeed = mastered && !granted ? s.tier + 1 : 0,
-                        canLearn = !mastered && resume.CanMasterSkill(flags),
+                        canLearn,
                         activePerks = s.perks.Where(p => Game.IsCorrectDlcActiveForCurrentSave(p) && resume.HasPerk(p)).Select(p => p.Id).ToArray(),
-                        moraleCost = s.GetMoraleExpectation(), conditions = flags.Select(f => f.ToString()).ToArray(),
+                        moraleCost = s.GetMoraleExpectation(), conditions,
                         perks = s.perks.Where(p => Game.IsCorrectDlcActiveForCurrentSave(p)).Select(p => p.Id).ToArray()
                     };
                 }).ToArray()
@@ -169,9 +173,17 @@ internal static class Behavior
         var schedule = dupe.GetComponent<Schedulable>().GetSchedule();
         var block = schedule?.GetCurrentScheduleBlock();
         var current = dupe.GetComponent<ChoreDriver>().GetCurrentChore();
+        string section = args.Value<string>("section") ?? "all";
+        if (section == "work") return new { id, work = db.ChoreGroups.resources.Select(g => Work(consumer, g)).ToArray() };
+        if (section == "vitals") return new { id, amounts = db.Amounts.resources.Select(a => a.Lookup(dupe))
+            .Where(a => a != null).Select(a => new { id = a.amount.Id, a.value, min = a.GetMin(), max = a.GetMax(), delta = a.GetDelta() }).ToArray() };
+        if (section == "chore") return new { id, schedule = schedule?.name, block = block?.GroupId,
+            allowed = block?.allowed_types.Select(t => t.Id).ToArray(), current = current?.choreType.Id };
+        if (section != "all" && section != "machines") throw new ArgumentException("Unknown behavior section.");
         var machines = new List<object>();
         foreach (var instance in dupe.GetComponent<StateMachineController>())
             machines.Add(new { machine = instance.GetStateMachine().GetType().FullName, state = instance.GetCurrentState()?.longName });
+        if (section == "machines") return new { id, machines };
         var effects = dupe.GetComponent<Effects>();
         var personality = db.Personalities.Get(dupe.personalityResourceId);
         return new

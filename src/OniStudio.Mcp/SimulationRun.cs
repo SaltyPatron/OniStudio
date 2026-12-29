@@ -11,6 +11,9 @@ internal static partial class Live
         if (simSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(simSeconds));
         if (timeoutSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(timeoutSeconds));
         string session = FindSession(Root) ?? throw new InvalidOperationException(Enable);
+        var info = Capabilities.Read(Root, session);
+        if (!info.Allows("run_for")) throw new InvalidOperationException(info.Matched
+            ? "The active mod lacks observe, resume or pause." : info.Problem);
         async Task<JsonObject> Request(string command, TimeSpan timeout)
         {
             if (FindSession(Root) != session) throw new InvalidOperationException("Connection changed. Inspect ONI before continuing.");

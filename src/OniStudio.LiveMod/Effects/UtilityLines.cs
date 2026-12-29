@@ -17,6 +17,12 @@ internal static class UtilityLines
         _ => throw new ArgumentException("Specify Electrical, Liquid, Gas, Solid, Logic or Tube.")
     };
 
+    internal static void CheckLayer(Game game, string kind, BuildingDef def)
+    {
+        if (def.TileLayer != Resolve(game, kind).layer)
+            throw new ArgumentException("The connection kind does not match this building.");
+    }
+
     internal static object Connect(Game game, string kind, int start, int end)
     {
         ScreenState.RequireClear();
@@ -32,9 +38,11 @@ internal static class UtilityLines
             if (!Actions.Visible(cell)) throw new InvalidOperationException("Route leaves the visible world.");
             var go = Grid.Objects[cell, (int)layer];
             var tile = go == null ? null : go.GetComponent<KAnimGraphTileVisualizer>();
-            if (tile == null || tile.connectionManager != network)
+            // The resolved manager is available before OnSpawn populates the
+            // cached field. UpdateConnections stores the mask for OnSpawn.
+            if (tile == null || tile.ConnectionManager != network)
                 throw new InvalidOperationException("Missing " + kind + " segment at " + x + "," + y + ".");
-            var directions = network.GetConnections(cell, false);
+            var directions = tile.connectionManager == null ? tile.Connections : network.GetConnections(cell, false);
             if (cell != start) directions |= UtilityConnectionsExtensions.DirectionFromToCell(cell, Grid.XYToCell(x - dx, y - dy));
             if (cell != end) directions |= UtilityConnectionsExtensions.DirectionFromToCell(cell, Grid.XYToCell(x + dx, y + dy));
             foreach (var dir in new[] { UtilityConnections.Left, UtilityConnections.Right, UtilityConnections.Up, UtilityConnections.Down })

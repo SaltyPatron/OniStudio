@@ -8,6 +8,7 @@ try {
     $version = Select-String -Path "$PSScriptRoot/mod_info.yaml" -Pattern '^version:\s*(\d+\.\d+\.\d+)\s*$'
     if (!$version) { throw 'Expected a semantic mod version.' }
     $tag = 'v' + $version.Matches[0].Groups[1].Value + '-preview'
+    if ($server.Name -cne "OniStudioMcp-$tag.zip") { throw "Live $tag requires the matching MCP package." }
     $mod = "artifacts/OniStudioLive-$tag.zip"
     $bundle = "artifacts/OniStudioLiveTools-$tag.zip"
     $modFiles = 'OniStudioLive.dll', 'mod.yaml', 'mod_info.yaml'

@@ -16,6 +16,8 @@ For live AI play, [download the **OniStudioLiveTools** bundle](https://github.co
 
 The [companion preview notes](docs/releases/live-v0.1.13-preview.md) explain the standalone mod, the MCP server and the combined bundle. Use a matching pair for live control. The bundled installer backs up the previous local mod. The optional server needs the .NET 10 runtime.
 
+Building from this branch? The [0.1.14 companion notes](docs/releases/live-v0.1.14-preview.md) cover compact maps, grouped player orders, tool profiles and version checks. These features require both components from 0.1.14.
+
 ## Check Workshop mods before launching ONI
 
 Open **Workshop mods** in the sidebar or find it with **Ctrl+K**. Studio checks installed Steam mods at startup and when the editor regains focus. It flags read-only directories that can interrupt updates and compares installed filenames with the matching local Steam archive. You can scan while playing.

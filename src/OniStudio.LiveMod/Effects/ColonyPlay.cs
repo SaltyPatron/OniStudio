@@ -43,7 +43,7 @@ internal static class ColonyPlay
                 ScreenState.RequireClear();
                 if (plot.Occupant != null) throw new InvalidOperationException("Planting plot is occupied.");
                 var tag = new Tag(args.Value<string>("seed"));
-                var seed = Assets.GetPrefab(tag);
+                var seed = Assets.TryGetPrefab(tag);
                 if (seed == null || seed.PrefabID() != tag || !plot.possibleDepositObjectTags.Any(t => seed.HasTag(t)) ||
                     !plot.IsValidEntity(seed)) throw new ArgumentException("Choose an installed seed supported by the plot.");
                 plot.CreateOrder(tag, Tag.Invalid);
@@ -62,7 +62,9 @@ internal static class ColonyPlay
             return new { active = research.GetActiveResearch()?.tech.Id, queue = research.GetResearchQueue().Select(t => t.tech.Id).ToArray() };
         }
         if (name == "tech_tree")
-            return db.Techs.resources.Where(t => t.FoundNode).Select(t => new
+            return db.Techs.resources.Where(t => t.FoundNode && (!args.Value<bool>("availableOnly") ||
+                (research.Get(t)?.IsComplete() == false && t.requiredTech.All(p => research.Get(p)?.IsComplete() == true))))
+                .Select(t => new
             {
                 id = t.Id, t.tier, t.costsByResearchTypeID, t.unlockedItemIDs,
                 requires = t.requiredTech.Select(p => p.Id).ToArray(), complete = research.Get(t)?.IsComplete() == true
@@ -78,13 +80,33 @@ internal static class ColonyPlay
             return new { speed.ultraSpeed, paused = speed.IsPaused, scale = Time.timeScale };
         }
         if (name == "day_reports")
-            return ReportManager.Instance.reports.Select(day => new
+        {
+            var reports = ReportManager.Instance.reports.AsEnumerable();
+            if (args["day"] != null && args["lastDays"] != null) throw new ArgumentException("Choose day or lastDays.");
+            if (args["day"] != null)
+            {
+                int target = Actions.Int(args, "day", 0, int.MaxValue);
+                reports = reports.Where(d => d.day == target);
+            }
+            if (args["lastDays"] != null)
+            {
+                int count = Actions.Int(args, "lastDays", 1, int.MaxValue);
+                reports = reports.OrderByDescending(d => d.day).Take(count).Reverse();
+            }
+            return reports.Select(day => new
             {
                 day.day, entries = day.reportEntries.Where(r => r.Positive != 0 || r.Negative != 0)
                     .Select(r => new { type = r.reportType.ToString(), r.Positive, r.Negative, r.Net }).ToArray()
             }).ToArray();
+        }
         if (name == "supplies")
-            return inventory.GetAccessibleAmounts().Where(p => p.Value > 0).Select(p => new { id = p.Key.Name, available = p.Value }).ToArray();
+        {
+            string tag = args.Value<string>("tag");
+            bool itemsOnly = args.Value<bool>("itemsOnly");
+            return inventory.GetAccessibleAmounts().Where(p => p.Value > 0 &&
+                (tag == null || p.Key.Name == tag) && (!itemsOnly || Assets.TryGetPrefab(p.Key) != null))
+                .Select(p => new { id = p.Key.Name, available = p.Value }).ToArray();
+        }
         var food = new Dictionary<string, float>();
         var calories = RationTracker.Get().CountAmount(food, inventory);
         var active = research.GetActiveResearch();
@@ -94,11 +116,13 @@ internal static class ColonyPlay
             seconds = GameClock.Instance.GetTimeAsDouble(), cycle = GameClock.Instance.GetCycle() + 1,
             realSeconds = Time.realtimeSinceStartupAsDouble, frame = Time.frameCount,
             paused = speed.IsPaused, scale = Time.timeScale, dialog = ScreenState.Read(),
+            world = world.id, alerts = ColonyAlerts.ActiveDiagnostics(world.id),
             foodKcal = calories / 1000, food, research = active?.tech.Id, progress = active?.GetTotalPercentageComplete(),
             crew = Components.LiveMinionIdentities.Items.Where(d => d != null && d.GetMyWorldId() == world.id)
                 .Select(d => new
                 {
                     id = d.GetComponent<KPrefabID>().InstanceID, name = d.GetProperName(),
+                    x = Mathf.FloorToInt(d.transform.position.x), y = Mathf.FloorToInt(d.transform.position.y),
                     chore = d.GetComponent<ChoreDriver>().GetCurrentChore()?.choreType?.Id,
                     hp = amounts.HitPoints.Lookup(d)?.value, breath = amounts.Breath.Lookup(d)?.value,
                     stress = amounts.Stress.Lookup(d)?.value, calories = amounts.Calories.Lookup(d)?.value,
