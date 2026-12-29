@@ -9,9 +9,12 @@ namespace OniStudio.Live;
 
 internal static class ColonyChoices
 {
+    internal static IEnumerable<HarvestDesignatable> VisiblePlants() =>
+        Components.HarvestDesignatables.Items.Where(p => p != null && Actions.Visible(Grid.PosToCell(p)));
+
     internal static object Plants(string name, JObject args)
     {
-        var plants = Components.HarvestDesignatables.Items.Where(p => p != null && Actions.Visible(Grid.PosToCell(p)));
+        var plants = VisiblePlants();
         if (name == "harvest")
         {
             ScreenState.RequireClear();

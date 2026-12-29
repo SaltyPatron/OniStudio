@@ -61,3 +61,28 @@ The integration checks read a paused colony. The inventory test needs a living d
 ```
 
 Keep exports local. For [inventory reports](https://github.com/SaltyPatron/OniStudio/issues/3) or [chore investigations](https://github.com/SaltyPatron/OniStudio/issues/4), share the build, relevant DLC, affected IDs, expected behavior, observed result and a minimal reproduction. Remove colony names, paths and private data.
+
+## Check a resource reading
+
+Use a paused test colony with an organic duplicant, a cultivated plant, a visible creature with a calorie monitor and a completed wire connected to a battery. Set `$wireX` and `$wireY` to the wire's global coordinates. The test compares readings at one simulation time, including plant light and atmosphere, critter diets, thermal data, physical wires, battery charge and capacity. It also sends deliberately invalid requests to check rejection of stale targets, changed buttons and unsupported values.
+
+```powershell
+$checks = @{WireX=$wireX; WireY=$wireY}
+& ./tests/Test-OniResources.ps1 @checks
+```
+
+The default server is `artifacts/McpTool/OniStudio.Mcp.exe`. To check an extracted server, pass `-Server` with its executable path. Include only optional checks for which the colony has the required setup.
+
+| Parameters | Preparation and evidence |
+| --- | --- |
+| `-StorageX`, `-StorageY` | Choose a nonempty building with a filter. The test compares stored mass with the item sum, checks spoilage fields where available and verifies rejected changes left storage intact. |
+| `-SweepTarget`, `-ClearCenter`, `-BlockedCenter`, `-DistantCenter` | Pass all four as PowerShell `x,y` pairs. Choose visible conveyable debris and centers with a clear path, an obstruction inside range and a position outside range. Test actual delivery separately. |
+| `-FeedingCritter`, `-DiningDupe`, `-AfterEvent` | Choose an observed animal, one or more observed duplicants, or both. Provide the event cursor from just before registration. Each observer must still be active with at least one meal. |
+
+For a [meal trace](live-play.md#find-out-where-the-food-went), pause and read `events` through its latest page. Save the final `next` as `$cursor`. Start fresh observers with `track_feeding` and `track_meals` before pickup. Record the active chore's source and portion during play, then pause after the meals. Replace the variables below with IDs from this session.
+
+```powershell
+& ./tests/Test-OniResources.ps1 @checks -AfterEvent $cursor -FeedingCritter $critterId -DiningDupe $dupeId
+```
+
+The test rejects incomplete event history, missing source or portion IDs on a duplicant meal, and differences in meal count or kcal by food. Compare the IDs to the observed chore independently, especially when a portion splits from a larger stack. Preserve any gap in the report. Stop the observers with `enabled=false` after collecting their totals.

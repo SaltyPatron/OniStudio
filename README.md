@@ -12,7 +12,9 @@ Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page.
 | [Oni Studio Live](src/OniStudio.LiveMod/README.md) | Run hooks, issue game orders, monitor conditions and record gameplay inside ONI | The local mod enabled in ONI and a local client to issue commands |
 | [Oni Studio MCP](src/OniStudio.Mcp/README.md) | Give an AI client access to the catalog, a save snapshot or the running game over stdio | .NET 10 and an MCP host. Live play also requires the connected mod |
 
-For live AI play, the **OniStudioLiveTools** bundle contains the mod and the server. Start ONI, enable the mod and follow ONI's restart prompt. Press Ctrl+F8 at the main menu or in a colony to connect. Configure your client to launch `McpTool/OniStudio.Mcp.exe --live`. The editor can stay closed.
+For live AI play, [build the experimental **OniStudioLiveTools** bundle](src/OniStudio.LiveMod/README.md#build-from-the-repository-root) and install its mod. Enable it in ONI and follow the restart prompt. Press Ctrl+F8 at the main menu or in a colony to connect. Configure your client to launch `McpTool/OniStudio.Mcp.exe --live`. The editor can stay closed. The editor ZIP contains neither companion.
+
+The [companion preview notes](docs/releases/live-v0.1.13-preview.md) explain the standalone mod, the MCP server and the combined bundle. Use a matching pair for live control. The bundled installer backs up the previous local mod. The optional server needs the .NET 10 runtime.
 
 ## Start with a copy
 
@@ -108,7 +110,9 @@ On Windows, run `pwsh -NoProfile -STA -File tests/Test-OniWorkbench.ps1 -Path <l
 
 ## Optional live control
 
-[Oni Studio Live and MCP](src/OniStudio.LiveMod/README.md) build separately. The normal editor needs neither. The [local replay player](web/player.html) reads a capture directory on your device.
+Use a spare colony and a trusted client. The [live play guide](docs/live-play.md) shows how to watch a reservoir during excavation, trace a missing meal and inspect power, pipes and temperature. It also explains how to separate an accepted order from its result and measure a supervised run.
+
+See the [two supervised colonies](https://github.com/SaltyPatron/OniStudio/issues/10) for results and limitations, [Live and MCP](src/OniStudio.LiveMod/README.md) for setup and commands, and [resource checks](docs/inventory.md#check-a-resource-reading) for verification. The [local replay player](web/player.html) reads a capture directory on your device.
 
 ## License
 

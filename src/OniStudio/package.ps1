@@ -23,7 +23,10 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $out
     $zip = "$out/OniStudio-$Tag-win-x64-portable.zip"
     $hashes = "$out/SHA256SUMS.txt"
-    Compress-Archive -LiteralPath $exe,'LICENSE','README.md' -DestinationPath $zip -Force
+    # Keep the full manual usable outside the source checkout.
+    $manual = (Get-Content -Raw -LiteralPath 'README.md') -replace '\]\(((?:docs|src|web)/[^)]+|LICENSE)\)', ('](https://github.com/SaltyPatron/OniStudio/blob/' + $Tag + '/$1)')
+    Set-Content -LiteralPath "$out/README.md" -Value $manual -NoNewline -Encoding utf8
+    Compress-Archive -LiteralPath $exe,'LICENSE',"$out/README.md" -DestinationPath $zip -Force
     Get-FileHash -LiteralPath $zip,$exe -Algorithm SHA256 | ForEach-Object {
         "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
     } | Set-Content -LiteralPath $hashes -Encoding utf8

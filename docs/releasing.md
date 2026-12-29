@@ -23,8 +23,9 @@ The MCP build works without ONI. Use `& ./src/OniStudio.Mcp/package.ps1` for jus
 
 ```powershell
 & ./src/OniStudio.LiveMod/package.ps1
-$serverVersion = ([xml](Get-Content src/OniStudio.Mcp/OniStudio.Mcp.csproj -Raw)).Project.PropertyGroup.Version
-$modVersion = ((Select-String -Path src/OniStudio.LiveMod/mod_info.yaml -Pattern '^version: (.+) missing, duplicate, empty and unexpected entries. They inspect the mod metadata for the development loader and compare every shared file in the combined bundle to the standalone archives.
+```
+
+The script runs `tests/Test-OniPackages.ps1` on the standalone server, mod and combined bundle before writing the three SHA-256 entries. It rejects missing, duplicate, empty or unexpected entries, checks the mod for the development loader and compares shared files byte for byte. Read the filenames from the resulting `artifacts/OniStudioLive-v*-preview-SHA256SUMS.txt` for this build. The server version can differ from the mod version.
 
 ## Run on a Windows host
 
@@ -48,7 +49,7 @@ For a local filesystem check, run `& ./tests/Test-OniUpgrade.ps1 -PreviousMod $p
 1. Extract into empty directories. Start the portable editor without Live or MCP. Open a copy, save unchanged, compare it and reload in ONI. Exercise a targeted change separately.
 2. Start the standalone server without the mod. Check `tools/list`, an installed item, a read-only save snapshot and the disconnected response. Confirm the editor can remain closed.
 3. Install the extracted mod in a clean local mods directory. Follow ONI's restart prompt. Check manual Ctrl+F8 connection at the menu, loading, disconnect, remembered auto-connect across a restart, and turning auto-connect off. Repeat using the bundle installer.
-4. With a paused colony, run the [inventory and diagnostic checks](inventory.md#investigate-a-job) against the extracted server using `-Server`. Check the live host and handler IDs against the packaged DLL. A hot update tests the action code separately from a cold launch.
+4. With a paused colony, run the [inventory and diagnostic checks](inventory.md#investigate-a-job) and [resource checks](inventory.md#check-a-resource-reading) against the extracted server using `-Server`. Compare the live host and handler module IDs with the packaged DLL. Record cold launch results separately from development handler updates.
 5. Install an update over the previous version. Record the backup folder printed by `install.ps1`. Repeat installation to check the unchanged path. To roll back, close ONI and run the installer with `-Source` pointing at that backup. Compare all three files with the original and reconnect after launch.
 
 ## Draft and publish
@@ -65,3 +66,22 @@ gh release create $editor.Tag $editor.Zip $editor.Checksums --draft --prerelease
 Review the draft, its target SHA and both uploaded files. After publication, download both files into a new directory and run `Test-OniPackages.ps1 -Editor <zip> -EditorChecksums <file>` on those bytes. Share the exact tag link in the announcement. GitHub's latest stable link can point to an older release. Track the editor launch in [#14](https://github.com/SaltyPatron/OniStudio/issues/14).
 
 Qualify the optional companion packages independently in [#2](https://github.com/SaltyPatron/OniStudio/issues/2). Include the matching server and mod versions, source revision and digests of the actual downloads. Use the separate Pages workflow once the guides are on the default branch. Verify the public site, source guides, replay player and download links while signed out.
+
+## Stage all products locally
+
+Use PowerShell 7.4 on a Windows desktop with ONI installed and the bridge disconnected. Supply a populated save with an editable shift alarm and a previous standalone mod archive. This runs the exact-commit Windows check and opens a disposable copy in the extracted editor. It does not install anything in the game or publish files.
+
+```powershell
+$candidate = & ./tests/New-OniCandidate.ps1 -Save $colony -PreviousMod $previous
+$candidate | Format-List
+```
+
+The resulting directory has separate editor, companion and website folders. Use the returned edited save to check the changed alarm in ONI. Advance the colony, save again and verify the alarm persists. Run the manual connection and restart checks above with the matching LiveTools bundle. The candidate manifest and test outputs stay local.
+
+The companion release uses the prefix `live-v` to keep it separate from the editor workflow. Use the matching notes under `docs/releases`. Upload the three ZIPs and their checksum file together. Check the downloaded files with `tests/Test-OniPackages.ps1 -Server $server -Mod $mod -Bundle $bundle -LiveChecksums $checksums`. Never attach the development loader. For a pre-existing editor draft, compare its target and asset digests with the candidate before publishing. A changed target needs fresh uploads.
+
+## Prepare a community post
+
+Match the example to the exact download. For an editor post, include a change readers can inspect in the comparison view and check after reloading a copy. Keep the screenshot captions, discussion drafts and usage figures outside the executable archive. Invite reports with the game build, DLC, relevant mods and a minimal reproduction.
+
+For a live demonstration, distinguish the advertised MCP tools, the handler loaded by the game and the actions verified in the colony. Identify operator interventions, development reloads and any gaps in observation. Use the [measurement guide](live-play.md#measure-a-run) to separate gameplay and development time. Link only to public material and keep saves, raw event logs and client transcripts private.

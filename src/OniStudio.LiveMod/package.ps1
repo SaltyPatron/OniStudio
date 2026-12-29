@@ -1,9 +1,9 @@
 [CmdletBinding()]
-param([string]$GameRoot = $env:ONI_INSTALL)
+param([string]$GameRoot = $env:ONI_INSTALL, [switch]$PassThru)
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '../..')
 try {
-    & "$PSScriptRoot/build.ps1" -GameRoot $GameRoot
+    & "$PSScriptRoot/build.ps1" -GameRoot $GameRoot | Out-Host
     $server = & "$PSScriptRoot/../OniStudio.Mcp/package.ps1"
     $version = Select-String -Path "$PSScriptRoot/mod_info.yaml" -Pattern '^version:\s*(\d+\.\d+\.\d+)\s*$'
     if (!$version) { throw 'Expected a semantic mod version.' }
@@ -35,9 +35,18 @@ try {
             } finally { $zip.Dispose() }
         } finally { $stream.Dispose() }
     }
-    & ./tests/Test-OniPackages.ps1 -Server $server.FullName -Mod $mod -Bundle $bundle
+    $checksums = "artifacts/OniStudioLive-$tag-SHA256SUMS.txt"
     Get-FileHash -LiteralPath $mod,$server.FullName,$bundle -Algorithm SHA256 | ForEach-Object {
         "$($_.Hash.ToLowerInvariant())  $(Split-Path -Leaf $_.Path)"
-    } | Set-Content -Encoding utf8 "artifacts/OniStudioLive-$tag-SHA256SUMS.txt"
-    Get-Content "artifacts/OniStudioLive-$tag-SHA256SUMS.txt"
+    } | Set-Content -Encoding utf8 -LiteralPath $checksums
+    & ./tests/Test-OniPackages.ps1 -Server $server.FullName -Mod $mod -Bundle $bundle -LiveChecksums $checksums
+    if ($PassThru) {
+        [pscustomobject]@{
+            Tag = "live-$tag"
+            Mod = (Resolve-Path -LiteralPath $mod).Path
+            Server = $server.FullName
+            Bundle = (Resolve-Path -LiteralPath $bundle).Path
+            Checksums = (Resolve-Path -LiteralPath $checksums).Path
+        }
+    } else { Get-Content -LiteralPath $checksums }
 } finally { Pop-Location }

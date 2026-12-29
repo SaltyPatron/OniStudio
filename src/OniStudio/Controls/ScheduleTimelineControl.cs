@@ -184,7 +184,14 @@ public sealed class ScheduleTimelineControl : Border
             : "This save has no alarm flag for this shift.";
         ToolTipService.SetShowOnDisabled(AlarmToggle, true);
         System.Windows.Automation.AutomationProperties.SetName(AlarmToggle, $"Alarm for {schedule.Name}");
-        AlarmToggle.Click += (_, _) => onAlarmChanged?.Invoke(AlarmToggle.IsChecked == true);
+        // UI Automation toggles the value without raising Click. Ignore model refreshes.
+        void AlarmChanged(object sender, RoutedEventArgs e)
+        {
+            if (AlarmToggle.IsChecked is bool value && schedule.AlarmEnabled is bool saved && value != saved)
+                onAlarmChanged?.Invoke(value);
+        }
+        AlarmToggle.Checked += AlarmChanged;
+        AlarmToggle.Unchecked += AlarmChanged;
         DockPanel.SetDock(AlarmToggle, Dock.Right);
         rightDock.Children.Add(AlarmToggle);
 

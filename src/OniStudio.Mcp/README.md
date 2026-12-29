@@ -36,6 +36,12 @@ With `--save path.sav`, take an instance ID from `save_colony` and pass it to `s
 | `machines` | Saved state machines, parsed field names and bionic booster slots |
 | `templates` | Actual component schemas, member types, saved summaries and opaque or custom tail sizes |
 
+Use the live guide to [track food and growth](../OniStudio.LiveMod/README.md#track-food-and-growth), [inspect utilities and heat](../OniStudio.LiveMod/README.md#inspect-utilities-and-heat) and [issue player orders](../OniStudio.LiveMod/README.md#issue-player-orders). The server and the game action handler must both support the requested tools.
+
+For per-stack logistics, [move a specific stack](../OniStudio.LiveMod/README.md#move-a-specific-stack) and [follow a meal](../OniStudio.LiveMod/README.md#follow-one-meal) from selection to consumption. Food permissions apply by type. A sensor can point at a different food during an active meal. Use the observed portion and calories to identify what was eaten.
+
+For [a reservoir watch, a food investigation and usage measurements](../../docs/live-play.md), start with a paused test colony. Compare the server's `tools/list` with a real read from the connected handler. If development code changes, refresh the client's tool list after rebuilding the server, then recheck the game session and any watches or meal observers. The [resource checks](../../docs/inventory.md#check-a-resource-reading) can target an extracted server with `-Server`.
+
 For live comparisons use `skill_tree`, `attribute_sources`, `booster_slots` and `behavior`. Read-only waits can share a connection with other requests. Match out-of-order replies by ID. See [independent watches](../OniStudio.LiveMod/README.md#wait-for-a-change) for cancellation and lifetime.
 
 Use `schedules` for live timetables, interrupt priorities and alarm flags. Pass selected index and name pairs to [`set_schedule_alarms`](../OniStudio.LiveMod/README.md#inspect-shifts-and-change-alarm-sounds) to change just the sound settings.

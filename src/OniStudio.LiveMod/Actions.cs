@@ -46,6 +46,12 @@ internal static class Actions
             case "hover_text": return Tooltips.Hover();
             case "tooltips_at": return Tooltips.At(Cell(args));
             case "dupe_tooltips": return Tooltips.ForDupe(Int(args, "dupe", 1, int.MaxValue));
+            case "critters": return CritterNutrition.List();
+            case "plant_status": return PlantNutrition.Read(Int(args, "plant", 1, int.MaxValue));
+            case "circuit_at": return UtilityReadings.Circuit(game, Cell(args));
+            case "critter_diet": return CritterNutrition.Read(Int(args, "critter", 1, int.MaxValue));
+            case "track_feeding": return FeedingObserver.Set(game, folder, Int(args, "critter", 1, int.MaxValue),
+                args.Value<bool?>("enabled") ?? throw new ArgumentException("Specify enabled."));
             case "routes_to": return ClusterWatch.RoutesTo(args);
             case "watch_start":
             case "watch_stop":
@@ -153,6 +159,7 @@ internal static class Actions
                 }).ToArray();
             case "materials":
             case "build":
+            case "replace_tile":
             {
                 var def = Assets.BuildingDefs.SingleOrDefault(d => d.PrefabID == args.Value<string>("prefab"));
                 if (!Available(def)) throw new ArgumentException("Unknown, hidden or unavailable building.");
@@ -175,41 +182,35 @@ internal static class Actions
                 if (!def.MaterialsAvailable(tags, cluster.activeWorld)) throw new InvalidOperationException("Materials unavailable.");
                 foreach (var offset in def.PlacementOffsets)
                     if (!Visible(Grid.OffsetCell(cell, offset))) throw new InvalidOperationException("Footprint outside visible world.");
+                if (name == "replace_tile")
+                {
+                    ScreenState.RequireClear();
+                    int id = Int(args, "id", 1, int.MaxValue);
+                    var plan = Place(def, cell, tags, null, id);
+                    return new { ordered = def.PrefabID, cell, replacing = id,
+                        id = plan.GetComponent<KPrefabID>().InstanceID, layer = def.ReplacementLayer.ToString() };
+                }
                 Place(def, cell, tags, null);
                 return new { ordered = def.PrefabID, cell };
             }
+            case "utilities_at": return UtilityLines.At(game, Cell(args));
+            case "sweeper_reach": return SweeperReach.Read(Cell(args),
+                Cell(new JObject { ["x"] = args["toX"], ["y"] = args["toY"] }));
+            case "thermal_at": return UtilityReadings.Thermal(Cell(args));
+            case "storage_at": return StorageReadings.Inspect(Cell(args));
+            case "loose_at": return ItemOrders.At(Cell(args));
+            case "meal_target": return MealChoices.Read(Int(args, "dupe", 1, int.MaxValue));
+            case "food_permission": return MealChoices.Set(Int(args, "dupe", 1, int.MaxValue), args.Value<string>("food"),
+                args.Value<bool?>("allowed") ?? throw new ArgumentException("Specify allowed."));
+            case "track_meals": return FeedingObserver.Set(game, folder, Int(args, "dupe", 1, int.MaxValue),
+                args.Value<bool?>("enabled") ?? throw new ArgumentException("Specify enabled."), resident: true);
+            case "relocate": return ItemOrders.Relocate(game, Cell(args),
+                Cell(new JObject { ["x"] = args["toX"], ["y"] = args["toY"] }), Int(args, "id", 1, int.MaxValue));
+            case "storage_filter": return StorageReadings.Set(Cell(args), args);
+            case "connect_utility":
             case "connect_wire":
-            {
-                ScreenState.RequireClear();
-                int start = Cell(args);
-                int end = Cell(new JObject { ["x"] = args["toX"], ["y"] = args["toY"] });
-                Grid.CellToXY(start, out int x, out int y);
-                Grid.CellToXY(end, out int tx, out int ty);
-                if ((x == tx) == (y == ty)) throw new ArgumentException("Select two distinct ends of one straight wire run.");
-                var nodes = new List<(int cell, KAnimGraphTileVisualizer tile, UtilityConnections directions)>();
-                var network = game.electricalConduitSystem;
-                int dx = Math.Sign(tx - x), dy = Math.Sign(ty - y);
-                for (;; x += dx, y += dy)
-                {
-                    int cell = Grid.XYToCell(x, y);
-                    if (!Visible(cell)) throw new InvalidOperationException("Wire route leaves the visible world.");
-                    var go = Grid.Objects[cell, (int)ObjectLayer.WireTile];
-                    var tile = go == null ? null : go.GetComponent<KAnimGraphTileVisualizer>();
-                    if (tile == null || tile.connectionManager != network)
-                        throw new InvalidOperationException("Missing electrical wire at " + x + "," + y + ".");
-                    var directions = network.GetConnections(cell, false);
-                    if (cell != start) directions |= UtilityConnectionsExtensions.DirectionFromToCell(cell, Grid.XYToCell(x - dx, y - dy));
-                    if (cell != end) directions |= UtilityConnectionsExtensions.DirectionFromToCell(cell, Grid.XYToCell(x + dx, y + dy));
-                    foreach (var dir in new[] { UtilityConnections.Left, UtilityConnections.Right, UtilityConnections.Up, UtilityConnections.Down })
-                        if ((directions & dir) != 0 && !network.CanAddConnection(dir, cell, false, out string reason))
-                            throw new InvalidOperationException(reason);
-                    nodes.Add((cell, tile, directions));
-                    if (cell == end) break;
-                }
-                foreach (var node in nodes)
-                    node.tile.UpdateConnections(node.directions);
-                return new { start, end, segments = nodes.Count - 1 };
-            }
+                return UtilityLines.Connect(game, name == "connect_wire" ? "Electrical" : args.Value<string>("kind"),
+                    Cell(args), Cell(new JObject { ["x"] = args["toX"], ["y"] = args["toY"] }));
             case "dig":
             {
                 int cell = Cell(args);
@@ -219,15 +220,38 @@ internal static class Actions
                 if (DigTool.PlaceDig(cell) == null) throw new InvalidOperationException("Dig order rejected. Check dig filters.");
                 return new { ordered = "dig", cell };
             }
+            case "mop": case "sweep": return PlayerOrders.Clean(Cell(args), name == "mop");
+            case "user_actions": case "invoke_action": return PlayerOrders.Context(game, Cell(args), args, name == "invoke_action");
+            case "cancel_order":
+            case "order_priority":
             case "deconstruct":
             {
                 ScreenState.RequireClear();
                 int cell = Cell(args);
                 int id = Int(args, "id", 1, int.MaxValue);
-                var obj = Grid.Objects[cell, (int)Layer(args)];
-                if (obj == null || obj.GetComponent<KPrefabID>()?.InstanceID != id)
-                    throw new InvalidOperationException("Target changed. Read tooltips_at for the current layer and entity ID.");
+                var obj = PlayerOrders.Target(cell, args);
                 var work = obj.GetComponent<Deconstructable>();
+                if (name != "deconstruct")
+                {
+                    if (name == "cancel_order")
+                    {
+                        if (obj.GetComponent<Diggable>() == null && obj.GetComponent<Constructable>() == null &&
+                            obj.GetComponent<Moppable>() == null &&
+                            (work == null || !work.IsMarkedForDeconstruction()))
+                            throw new InvalidOperationException("Select a pending mop, dig, construction or deconstruction order.");
+                        obj.Trigger((int)GameHashes.Cancel);
+                        return new { requested = "cancel", cell, id };
+                    }
+                    var target = obj.GetComponent<Prioritizable>();
+                    if (target == null || !target.showIcon || !target.IsPrioritizable() || obj.GetComponent<MinionIdentity>() != null)
+                        throw new InvalidOperationException("This order cannot be prioritized.");
+                    int level = Int(args, "priority", 1, 9);
+                    var setting = new PrioritySetting(PriorityScreen.PriorityClass.basic, level);
+                    var previous = target.GetMasterPriority();
+                    target.SetMasterPriority(setting);
+                    if (target.GetMasterPriority() != setting) throw new InvalidOperationException("Priority change rejected.");
+                    return new { cell, id, previous, priority = level };
+                }
                 if (work == null || !work.allowDeconstruction)
                     throw new InvalidOperationException("Deconstruction unavailable.");
                 if (work.IsMarkedForDeconstruction()) throw new InvalidOperationException("Deconstruction already ordered.");
@@ -236,6 +260,7 @@ internal static class Actions
                 return new { ordered = "deconstruct", cell, id };
             }
             case "camera": return Frame(Cell(args), Int(args, "size", 3, 60));
+            case "fluids":
             case "worksite":
             case "region":
             {
@@ -244,11 +269,20 @@ internal static class Actions
                 int h = Int(args, "height", 1, Math.Min(32, Grid.HeightInCells - y));
                 var cells = new List<object>();
                 var seen = new HashSet<int>();
+                var markers = name == "region" ? game.GetComponent<EntombedItemVisualizer>() : null;
+                if (name == "region" && markers == null)
+                    throw new InvalidOperationException("Buried item markers are unavailable.");
                 for (int j = y; j < y + h; j++)
                 for (int i = x; i < x + w; i++)
                 {
                     int cell = Grid.XYToCell(i, j);
                     if (!Visible(cell)) continue;
+                    if (name == "fluids")
+                    {
+                        var fluid = UtilityReadings.Fluids(game, cell, i, j);
+                        if (fluid != null) cells.Add(fluid);
+                        continue;
+                    }
                     var building = Grid.Objects[cell, (int)ObjectLayer.Building];
                     if (name == "worksite")
                     {
@@ -279,13 +313,16 @@ internal static class Actions
                     {
                         x = i, y = j, element = Grid.Element[cell].id.ToString(), kg = Grid.Mass[cell],
                         kelvin = Grid.Temperature[cell], solid = Grid.Solid[cell], foundation = Grid.Foundation[cell],
-                        digOrdered = HasDigOrder(cell),
+                        digOrdered = HasDigOrder(cell), damage = Grid.Damage[cell],
+                        buriedItem = markers.IsEntombedItem(cell),
+                        elementStrength = Grid.Element[cell].strength,
                         germs = Grid.DiseaseCount[cell],
                         disease = Grid.DiseaseCount[cell] > 0 ? Db.Get().Diseases[Grid.DiseaseIdx[cell]].Id : null,
                         light = Grid.LightIntensity[cell], decor = Grid.Decor[cell],
                         building = building == null ? null : building.GetComponent<KPrefabID>()?.PrefabTag.Name
                     });
                 }
+                if (name == "fluids") return new { seconds = clock.GetTimeAsDouble(), world = cluster.activeWorldId, cells };
                 return cells;
             }
             default: throw new ArgumentException("Unsupported live action.");
@@ -300,7 +337,7 @@ internal static class Actions
         return new { cell, size = CameraController.Instance.OrthographicSize };
     }
 
-    internal static GameObject Place(BuildingDef def, int cell, List<Tag> tags, float? kelvin)
+    internal static GameObject Place(BuildingDef def, int cell, List<Tag> tags, float? kelvin, int? replaceId = null)
     {
         // Port conflict checks inspect the actual preview transform, not
         // just the cell argument. Keep the shared prefab unmodified.
@@ -311,6 +348,8 @@ internal static class Actions
             preview.GetComponent<Rotatable>()?.SetOrientation(Orientation.Neutral);
             preview.SetActive(true);
             preview.transform.SetPosition(position);
+            if (replaceId.HasValue)
+                return TileReplacement.Order(preview, def, cell, tags, replaceId.Value);
             if (!def.IsValidPlaceLocation(preview, cell, Orientation.Neutral, out string why))
                 throw new InvalidOperationException("Invalid build site. " + why);
             var order = kelvin.HasValue

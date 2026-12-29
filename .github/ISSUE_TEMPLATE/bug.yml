@@ -29,6 +29,11 @@ body:
       label: ONI build, active DLC and relevant mods
       description: Mention base game or Spaced Out! and whether the colony uses bionics.
   - type: textarea
+    id: live
+    attributes:
+      label: Live and MCP setup, if relevant
+      description: Include the server and mod versions, launch mode, and whether you restarted ONI or updated handlers during play. Leave out local paths and client configuration.
+  - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
@@ -39,6 +44,6 @@ body:
     id: result
     attributes:
       label: Expected and observed behavior
-      description: What changed? For save edits, did you see it in the editor, on reload, after simulation or after saving again?
+      description: For save edits, check the editor, reload and next save. For live orders, say what the game accepted, what the dupe actually did and what you observed afterward. Mention any pauses, manual orders or gaps in events.
     validations:
       required: true

@@ -10,7 +10,7 @@ internal static class Tooltips
 {
     // Read ONI's current status data without selecting an object, changing
     // the cursor or constructing a replacement UI.
-    private static object Inspect(KSelectable selectable)
+    internal static object Inspect(KSelectable selectable)
     {
         var statuses = new List<object>();
         var group = selectable.GetStatusItemGroup();

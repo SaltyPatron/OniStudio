@@ -6,13 +6,29 @@ param(
     [string]$Editor,
     [string]$EditorChecksums,
     [string]$Mod,
-    [string]$Bundle
+    [string]$Bundle,
+    [string]$LiveChecksums
 )
 $ErrorActionPreference = 'Stop'
 if (!$Editor -and !$Server) { throw 'Provide an editor or server archive.' }
 if ($EditorChecksums -and !$Editor) { throw 'Provide the editor ZIP for checksum verification.' }
 if ($Mod -and !$Server) { throw 'Provide the matching standalone MCP archive for the bundle comparison.' }
 if ([bool]$Mod -ne [bool]$Bundle) { throw 'Check the mod and LiveTools bundle together.' }
+if ($LiveChecksums -and !$Mod) { throw 'Provide all three companion archives for checksum verification.' }
+
+function Assert-PackageChecksums([string]$File, [string[]]$Archives, [hashtable]$Embedded = @{}) {
+    $expected = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($archive in $Archives) {
+        $expected.Add((Split-Path -Leaf $archive), (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash)
+    }
+    foreach ($entry in $Embedded.GetEnumerator()) { $expected.Add($entry.Key, $entry.Value) }
+    foreach ($line in Get-Content -LiteralPath $File) {
+        if ($line -cnotmatch '^([a-fA-F0-9]{64})  (.+)$' -or !$expected.ContainsKey($Matches[2]) -or
+            $expected[$Matches[2]] -ne $Matches[1]) { throw "Invalid checksum entry in $File" }
+        $null = $expected.Remove($Matches[2])
+    }
+    if ($expected.Count) { throw "Missing digest for $($expected.Keys -join ', ')" }
+}
 
 function Assert-ReleaseMod([IO.Stream]$InputStream) {
     $memory = [IO.MemoryStream]::new()
@@ -71,15 +87,7 @@ if ($Server) { $serverHashes = Read-PackageHashes $Server $serverFiles }
 if ($Editor) {
     $editorHashes = Read-PackageHashes $Editor @('OniStudio.exe','LICENSE','README.md')
     if ($EditorChecksums) {
-        $expected = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-        $expected.Add((Split-Path -Leaf $Editor), (Get-FileHash -LiteralPath $Editor -Algorithm SHA256).Hash)
-        $expected.Add('OniStudio.exe', $editorHashes['OniStudio.exe'])
-        foreach ($line in Get-Content -LiteralPath $EditorChecksums) {
-            if ($line -cnotmatch '^([a-fA-F0-9]{64})  (.+)$' -or !$expected.ContainsKey($Matches[2]) -or
-                $expected[$Matches[2]] -ne $Matches[1]) { throw "Invalid editor checksum entry in $EditorChecksums" }
-            $null = $expected.Remove($Matches[2])
-        }
-        if ($expected.Count) { throw "Missing editor digest for $($expected.Keys -join ', ')" }
+        Assert-PackageChecksums $EditorChecksums $Editor @{'OniStudio.exe'=$editorHashes['OniStudio.exe']}
         Write-Host 'Verified the ZIP and embedded editor executable against the release checksums.'
     }
 }
@@ -87,6 +95,10 @@ if ($Mod) {
     $modFiles = 'OniStudioLive/OniStudioLive.dll', 'OniStudioLive/mod.yaml', 'OniStudioLive/mod_info.yaml'
     $modHashes = Read-PackageHashes $Mod $modFiles
     $combined = Read-PackageHashes $Bundle ($modFiles + $serverFiles + 'install.ps1')
+    if ($LiveChecksums) {
+        Assert-PackageChecksums $LiveChecksums @($Server, $Mod, $Bundle)
+        Write-Host 'Verified all three companion archives against the release checksums.'
+    }
     foreach ($standalone in $serverHashes, $modHashes) {
         foreach ($name in $standalone.Keys) {
             if ($combined[$name] -cne $standalone[$name]) { throw "Bundle differs from standalone package for $name." }

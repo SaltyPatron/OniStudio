@@ -140,8 +140,9 @@ internal sealed class ClusterWatch
     {
         "metric" or "op" or "value" => true,
         "world" => metric is "unreachable" or "cellStatus" or "diagnostic" or "foodKcal" or "energyJ"
-            or "crew" or "minHp" or "minBreath" or "maxStress",
-        "x" or "y" => metric is "unreachable" or "cellStatus" or "choreComplete" or "choreAssigned" or "choreEnded",
+            or "crew" or "minHp" or "minBreath" or "maxStress" or "cellDamage" or "cellSolid" or "liquidKg",
+        "x" or "y" => metric is "unreachable" or "cellStatus" or "choreComplete" or "choreAssigned" or "choreEnded"
+            or "cellDamage" or "cellSolid" or "liquidKg",
         "choreId" => metric is "choreComplete" or "choreAssigned" or "choreEnded",
         "layer" => metric == "cellStatus",
         "statusId" => metric is "cellStatus" or "dupeStatus",
@@ -202,6 +203,9 @@ internal sealed class ClusterWatch
                 case "foodKcal": case "energyJ": case "crew": case "minHp": case "minBreath": case "maxStress":
                     if (r.world == null) throw new ArgumentException("Specify the world from cluster_status.");
                     break;
+                case "cellDamage": case "cellSolid": case "liquidKg":
+                    r.target = Destination(row, r.world ?? throw new ArgumentException("Specify a destination world."));
+                    break;
                 case "unreachable":
                     r.target = Destination(row, r.world ?? throw new ArgumentException("Specify a destination world."));
                     r.blocked = new List<int>();
@@ -230,6 +234,9 @@ internal sealed class ClusterWatch
         if (r.metric == "seconds") return now;
         if (r.metric == "printing") return Immigration.Instance.ImmigrantsAvailable ? 1 : 0;
         if (r.metric == "researchIdle") return Research.Instance.GetActiveResearch() == null ? 1 : 0;
+        if (r.metric == "cellDamage") return Grid.Damage[r.target.Value];
+        if (r.metric == "cellSolid") return Grid.Solid[r.target.Value] ? 1 : 0;
+        if (r.metric == "liquidKg") return Grid.Element[r.target.Value].IsLiquid ? Grid.Mass[r.target.Value] : 0;
         if (r.chore != null)
         {
             var driver = r.chore.driver;
