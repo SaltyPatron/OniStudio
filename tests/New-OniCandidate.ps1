@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory)][string]$Save,
     [Parameter(Mandatory)][string]$PreviousMod,
-    [string[]]$AdditionalWorkbenchSave = @()
+    [string[]]$AdditionalWorkbenchSave = @(),
+    [switch]$ReportToGitHub
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -12,7 +13,7 @@ $repo = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
 $Save = (Resolve-Path -LiteralPath $Save).Path
 $previous = (Resolve-Path -LiteralPath $PreviousMod).Path
 $commit = git -C $repo rev-parse HEAD
-$results = & "$PSScriptRoot/Invoke-OniWindowsCheck.ps1" -Commit $commit -WorkbenchSave (@($Save) + $AdditionalWorkbenchSave)
+$results = & "$PSScriptRoot/Invoke-OniWindowsCheck.ps1" -Commit $commit -WorkbenchSave (@($Save) + $AdditionalWorkbenchSave) -ReportToGitHub:$ReportToGitHub
 $check = $results[-1]
 if ($check.Commit -cne $commit) { throw 'Missing clean Windows check result.' }
 $run = Split-Path -Parent $check.Checkout
@@ -56,6 +57,7 @@ try {
     $mcp | Format-List | Out-Host
     $edit = & ./tests/Test-OniPortableEditor.ps1 -Editor $exe -Save $Save
     if (!$edit.OriginalUnchanged -or !(Test-Path -LiteralPath $edit.Edited)) { throw 'Missing portable edit.' }
+    & ./tests/Test-OniWorkshopUi.ps1 -Editor $exe | Out-Host
     if (git status --porcelain) { throw 'Checkout changed during verification.' }
     $manifest = [ordered]@{
         commit=$commit; sdk=$check.SDK; editorTag=$editorTag; companionTag=$live.Tag

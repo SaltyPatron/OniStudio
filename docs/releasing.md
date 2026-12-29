@@ -1,6 +1,6 @@
 # Release the editor, Live and MCP
 
-Build from the same clean revision on Windows. Record the full commit, .NET SDK, installed ONI build, DLC and mod set used for gameplay checks. Keep the editor version, MCP version and Live version independent. The combined bundle uses Live's version. Include the actual bundled MCP version in the release notes.
+Build from the same clean revision on Windows. Record the full commit, .NET SDK, installed ONI build, DLC and mod set used for gameplay checks. Version the editor independently. The combined bundle requires matching Live and MCP major, minor and patch versions. Include the actual bundled MCP version in the release notes.
 
 ## Build and check
 
@@ -25,7 +25,7 @@ The MCP build works without ONI. Use `& ./src/OniStudio.Mcp/package.ps1` for jus
 & ./src/OniStudio.LiveMod/package.ps1
 ```
 
-The script runs `tests/Test-OniPackages.ps1` on the standalone server, mod and combined bundle before writing the three SHA-256 entries. It rejects missing, duplicate, empty or unexpected entries, checks the mod for the development loader and compares shared files byte for byte. Read the filenames from the resulting `artifacts/OniStudioLive-v*-preview-SHA256SUMS.txt` for this build. The server version can differ from the mod version.
+The script writes three SHA-256 entries and runs `tests/Test-OniPackages.ps1` on the standalone server, mod and combined bundle. It rejects missing, duplicate, empty or unexpected entries, checks the mod for the development loader and compares shared files byte for byte. Read the filenames from `artifacts/OniStudioLive-v*-preview-SHA256SUMS.txt` for this build.
 
 ## Run on a Windows host
 

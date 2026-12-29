@@ -35,8 +35,8 @@
           Use the offline Windows editor with your installed game. Keep your original save and test edits on a copy.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#tools">Choose your tools</a>
-          <a class="btn" href="https://github.com/SaltyPatron/OniStudio/releases" target="_blank" rel="noopener">View releases</a>
+          <a class="btn btn-primary" href="https://github.com/SaltyPatron/OniStudio/releases/download/v1.1.0-preview/OniStudio-v1.1.0-preview-win-x64-portable.zip">Download editor 1.1.0 preview</a>
+          <a class="btn" href="https://github.com/SaltyPatron/OniStudio/releases/tag/live-v0.1.14-preview">Get Live &amp; MCP 0.1.14</a>
           <a class="btn" href="https://github.com/SaltyPatron/OniStudio" target="_blank" rel="noopener">View Source on GitHub</a>
         </div>
         <div class="meta-strip">
@@ -48,25 +48,25 @@
     <section id="tools">
       <div class="wrap">
         <h2>Which tools do you need?</h2>
-        <p class="section-sub">The Windows editor works on its own. The experimental <a href="https://github.com/SaltyPatron/OniStudio/blob/a492c4ca4115ebd26f20321f495da24b3654371d/src/OniStudio.LiveMod/README.md">Live mod</a> and <a href="https://github.com/SaltyPatron/OniStudio/blob/a492c4ca4115ebd26f20321f495da24b3654371d/src/OniStudio.Mcp/README.md">MCP server</a> build separately. Their setup guides cover the source under review. The gameplay tests below used additional local changes.</p>
+        <p class="section-sub">The editor works offline on its own. To let an AI play, install the matching mod and server from the <a href="https://github.com/SaltyPatron/OniStudio/releases/download/live-v0.1.14-preview/OniStudioLiveTools-v0.1.14-preview.zip">LiveTools bundle</a>. The server requires .NET 10.</p>
         <div class="grid-3">
           <article class="card">
             <span class="pill">Save editor</span>
             <h3>Oni Studio</h3>
-            <p>Edit terrain, duplicants and supplies offline. Review changes and save a separate copy to load in ONI.</p>
+            <p>Edit terrain, duplicants and supplies. Check Workshop folders before a mod update and recover missing files from Steam’s local cache.</p>
             <a href="#install">Get the portable editor</a>
           </article>
           <article class="card">
             <span class="pill">Experimental mod</span>
             <h3>Oni Studio Live</h3>
-            <p>Press Ctrl+F8 to connect a local client and issue orders inside ONI. In testing we added reservoir watches and followed a berry from storage to a dupe’s meal.</p>
-            <a href="https://github.com/SaltyPatron/OniStudio/issues/9">Explore resource tracking</a>
+            <p>Enable the mod and press Ctrl+F8 to connect. Queue a rectangular dig, lay a run of pipe or pause when water reaches a specific tile.</p>
+            <a href="https://github.com/SaltyPatron/OniStudio/blob/live-v0.1.14-preview/src/OniStudio.LiveMod/README.md">Install and connect Live</a>
           </article>
           <article class="card">
             <span class="pill">Experimental AI integration</span>
             <h3>Oni Studio MCP</h3>
-            <p>Give an AI client access to item definitions or a save snapshot. With Live connected, a supervised colony reached Cycle 22 while we developed the tools.</p>
-            <a href="https://github.com/SaltyPatron/OniStudio/issues/10">See both runs and token counts</a>
+            <p>Read item definitions or a save snapshot. For live play, launch a separate server for each client with <code>--live --profile play</code>. Clients share the same colony and clock.</p>
+            <a href="https://github.com/SaltyPatron/OniStudio/blob/live-v0.1.14-preview/src/OniStudio.Mcp/README.md">Configure your MCP client</a>
           </article>
         </div>
       </div>
@@ -76,7 +76,7 @@
       <div class="wrap">
         <h2>Inside the editor</h2>
         <p class="section-sub">
-          Features shown here describe the source build. Check the release notes for your downloaded version.
+          Try the <a href="https://github.com/SaltyPatron/OniStudio/releases/tag/v1.1.0-preview">Windows preview</a> on a spare save. Use Ctrl+K to find a task and Ctrl+Shift+D to review changes.
         </p>
         <div class="grid-3">
           <article class="card">
@@ -135,13 +135,12 @@
         <div class="grid-3">
           <div class="card">
             <h3>1. Download Release</h3>
-            <p style="margin-bottom: 14px;">Check <a href="https://github.com/SaltyPatron/OniStudio/releases" target="_blank" rel="noopener">GitHub Releases</a> for the preview ZIP below. Until it appears, use the <a href="https://github.com/SaltyPatron/OniStudio/releases/latest">earlier stable editor</a> or follow the <a href="https://github.com/SaltyPatron/OniStudio/issues/14">preview checklist</a>.</p>
-            <p><code>OniStudio-v1.1.0-preview-win-x64-portable.zip</code></p>
+            <p style="margin-bottom: 14px;">Get the <a href="https://github.com/SaltyPatron/OniStudio/releases/download/v1.1.0-preview/OniStudio-v1.1.0-preview-win-x64-portable.zip">1.1.0 preview ZIP</a> or choose the <a href="https://github.com/SaltyPatron/OniStudio/releases/latest">stable editor</a>.</p>
             <p style="margin-top: 10px;">Unzip anywhere and double-click <code>OniStudio.exe</code>. It automatically detects your Steam/Epic ONI install and saves folder.</p>
           </div>
           <div class="card">
             <h3>2. Verify SHA-256 Checksum</h3>
-            <p style="margin-bottom: 10px;">Compare the executable hash with its entry in <code>SHA256SUMS.txt</code> from the same release.</p>
+            <p style="margin-bottom: 10px;">Compare the executable hash with its entry in the <a href="https://github.com/SaltyPatron/OniStudio/releases/download/v1.1.0-preview/SHA256SUMS.txt">1.1.0 preview checksums</a>. For other versions, use the file from that release.</p>
             <pre>Get-FileHash .\OniStudio.exe -Algorithm SHA256</pre>
           </div>
           <div class="card">

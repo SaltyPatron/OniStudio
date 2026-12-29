@@ -53,7 +53,7 @@ function Invoke-EditorControl($Control) {
     $Control.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
 }
 
-$process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+$process = Start-Process -FilePath $exe -WindowStyle Hidden -WorkingDirectory (Split-Path $exe) -PassThru
 try {
     $main = Wait-EditorElement 'main window' {
         if ($process.MainWindowHandle -ne [IntPtr]::Zero) { [AutomationElement]::FromHandle($process.MainWindowHandle) }
@@ -85,10 +85,12 @@ try {
     }
     $alarm.GetCurrentPattern([TogglePattern]::Pattern).Toggle()
     Invoke-EditorControl (Wait-EditorElement 'review button' { Get-EditorControl UnsavedBadge })
-    $null = Wait-EditorElement 'save comparison' {
+    $alarmState = if ($first.AlarmEnabled) { 'enabled' } else { 'muted' }
+    $change = "Shift 1 ($($first.Name)) · alarm $alarmState."
+    $null = Wait-EditorElement 'specific shift alarm in save comparison' {
         $list = Get-EditorControl DiffList
         if ($list) {
-            Find-Element $list ([AutomationElement]::NameProperty) 'Save data changed. This summary covers recognized fields.'
+            Find-Element $list ([AutomationElement]::NameProperty) $change
         }
     }
     Invoke-EditorControl (Get-EditorControl SaveButton)

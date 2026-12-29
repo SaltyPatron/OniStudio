@@ -17,4 +17,4 @@ Verify the ZIP against `OniStudioLive-v0.1.14-preview-SHA256SUMS.txt`. Extract t
 - Crew rerolls return the updated selection. Colony status includes duplicant positions and current alerts.
 - The server checks the connected handler before sending orders. Choose `play`, `debug` or `sandbox` at startup. Bare `--live` preserves the full set. Profiles do not isolate the game state of different clients.
 
-See the [live guide](../../src/OniStudio.LiveMod/README.md#compact-reads-and-orders) for examples, field definitions and limits. The public package excludes the development assembly loader.
+See the [live guide](https://github.com/SaltyPatron/OniStudio/blob/live-v0.1.14-preview/src/OniStudio.LiveMod/README.md#compact-reads-and-orders) for examples, field definitions and limits. The public package excludes the development assembly loader.

@@ -2,9 +2,9 @@
 
 Oni Studio is a portable Windows x64 save editor for Oxygen Not Included. It reads definitions and artwork from your installed game. You can edit a colony offline without installing a mod, setting up an AI client or uploading a save.
 
-**[Find the editor ZIP on GitHub Releases](https://github.com/SaltyPatron/OniStudio/releases)** · [Preview notes](docs/releases/v1.1.0-preview.md) · [Report a problem](https://github.com/SaltyPatron/OniStudio/issues/new/choose) · [Roadmap](https://github.com/SaltyPatron/OniStudio/issues/1)
+**[Download the portable editor for Windows x64](https://github.com/SaltyPatron/OniStudio/releases/download/v1.1.0-preview/OniStudio-v1.1.0-preview-win-x64-portable.zip)** · [Preview notes and checksums](https://github.com/SaltyPatron/OniStudio/releases/tag/v1.1.0-preview) · [Report a problem](https://github.com/SaltyPatron/OniStudio/issues/new/choose) · [Roadmap](https://github.com/SaltyPatron/OniStudio/issues/1)
 
-Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page. Until the preview appears there, the [latest stable release](https://github.com/SaltyPatron/OniStudio/releases/latest) has an earlier feature set. The Live mod and MCP server have a separate [Windows preview](https://github.com/SaltyPatron/OniStudio/releases/tag/live-v0.1.13-preview).
+Extract **OniStudio-v1.1.0-preview-win-x64-portable.zip** and run **OniStudio.exe**. The preview includes Workshop folder checks and repair, shift alarms and grouped building moves. The [stable editor](https://github.com/SaltyPatron/OniStudio/releases/latest) remains available.
 
 | Tool | What it does | What you need |
 | --- | --- | --- |
@@ -12,11 +12,9 @@ Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page.
 | [Oni Studio Live](src/OniStudio.LiveMod/README.md) | Run hooks, issue game orders, monitor conditions and record gameplay inside ONI | The local mod enabled in ONI and a local client to issue commands |
 | [Oni Studio MCP](src/OniStudio.Mcp/README.md) | Give an AI client access to the catalog, a save snapshot or the running game over stdio | .NET 10 and an MCP host. Live play also requires the connected mod |
 
-For live AI play, [download the **OniStudioLiveTools** bundle](https://github.com/SaltyPatron/OniStudio/releases/tag/live-v0.1.13-preview) and install its mod. Enable it in ONI and follow the restart prompt. Press Ctrl+F8 at the main menu or in a colony to connect. Configure your client to launch `McpTool/OniStudio.Mcp.exe --live`. The editor can stay closed. The editor ZIP contains neither companion.
+For live AI play, [download the **OniStudioLiveTools** bundle](https://github.com/SaltyPatron/OniStudio/releases/tag/live-v0.1.14-preview) and install its mod. Enable it in ONI and follow the restart prompt. Press Ctrl+F8 at the main menu or in a colony to connect. Configure each client to launch its own `McpTool/OniStudio.Mcp.exe --live --profile play`. Check `session_status.compatible` before sending orders. The editor can stay closed.
 
-The [companion preview notes](docs/releases/live-v0.1.13-preview.md) explain the standalone mod, the MCP server and the combined bundle. Use a matching pair for live control. The bundled installer backs up the previous local mod. The optional server needs the .NET 10 runtime.
-
-Building from this branch? The [0.1.14 companion notes](docs/releases/live-v0.1.14-preview.md) cover compact maps, grouped player orders, tool profiles and version checks. These features require both components from 0.1.14.
+The [0.1.14 companion notes](docs/releases/live-v0.1.14-preview.md) cover compact maps, grouped player orders, tool profiles and version checks. Use a matching pair for live control. The bundled installer backs up the previous local mod. The optional server needs the .NET 10 runtime.
 
 ## Check Workshop mods before launching ONI
 
