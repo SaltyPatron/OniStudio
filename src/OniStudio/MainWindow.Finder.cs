@@ -35,6 +35,7 @@ public partial class MainWindow
         foreach (var group in Tasks())
         foreach (var route in group.Links.Where(r => r.Unavailable == null))
             _destinations.Add(new Destination($"{group.Title}    {route.Label}", route.Open));
+        _destinations.Add(new Destination("Workshop mods    Check updates, repair missing files and read-only folders", () => WorkshopClick(this, new())));
         _destinations.Add(new Destination("Settings    Installation, backups and game data", () => SettingsClick(this, new())));
         _destinations.Add(new Destination("Help    Keyboard shortcuts    F1", () => ShortcutsClick(this, new())));
         if (_save != null)

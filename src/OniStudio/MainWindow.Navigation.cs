@@ -40,6 +40,7 @@ public partial class MainWindow
         Wordmark.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         Utilities.Orientation = compact ? Orientation.Vertical : Orientation.Horizontal;
         DlcBadge.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        WorkshopLabel.Visibility = WorkshopCount.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ThemeButton.Margin = compact ? new Thickness(0, 4, 0, 4) : new Thickness(6, 0, 6, 0);
         RailButton.ToolTip = (compact ? "Expand" : "Collapse") + " navigation (Ctrl+B)";
     }

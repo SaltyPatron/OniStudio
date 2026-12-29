@@ -197,6 +197,8 @@ public partial class MainWindow : Window
             dlg.ShowDialog();
         }
 
+        Activated += RefreshWorkshop;
+        RefreshWorkshop(this, EventArgs.Empty);
         var progress = new Progress<string>(text => _session.ReportStatus(text));
         try
         {

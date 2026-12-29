@@ -87,6 +87,14 @@
                         <Button Content="&#xE765;" Style="{StaticResource IconAction}" ToolTip="Keyboard shortcuts (F1)" AutomationProperties.Name="Keyboard shortcuts" Click="ShortcutsClick"/>
                     </StackPanel>
                 </Border>
+                <Button DockPanel.Dock="Bottom" x:Name="WorkshopButton" Margin="7,6" Padding="6,8"
+                        Click="WorkshopClick" ToolTip="Workshop mods" AutomationProperties.Name="Workshop mods">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="WorkshopIcon" FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE7B8;" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="WorkshopLabel" Margin="8,0,0,0" Text="Workshop mods" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="WorkshopCount" FontWeight="SemiBold" Foreground="{DynamicResource App.Accent}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="NavStack" Margin="0,3,0,10">
                 <TextBlock Text="COLONY" Style="{StaticResource NavHeading}"/>

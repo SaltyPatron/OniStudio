@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Security.Permissions" Version="8.0.0" />
+    <InternalsVisibleTo Include="OniSave.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

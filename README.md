@@ -4,7 +4,7 @@ Oni Studio is a portable Windows x64 save editor for Oxygen Not Included. It rea
 
 **[Find the editor ZIP on GitHub Releases](https://github.com/SaltyPatron/OniStudio/releases)** · [Preview notes](docs/releases/v1.1.0-preview.md) · [Report a problem](https://github.com/SaltyPatron/OniStudio/issues/new/choose) · [Roadmap](https://github.com/SaltyPatron/OniStudio/issues/1)
 
-Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page. Until the preview appears there, the [latest stable release](https://github.com/SaltyPatron/OniStudio/releases/latest) has an earlier feature set. The Live mod and MCP server are separate projects in development.
+Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page. Until the preview appears there, the [latest stable release](https://github.com/SaltyPatron/OniStudio/releases/latest) has an earlier feature set. The Live mod and MCP server have a separate [Windows preview](https://github.com/SaltyPatron/OniStudio/releases/tag/live-v0.1.13-preview).
 
 | Tool | What it does | What you need |
 | --- | --- | --- |
@@ -12,9 +12,15 @@ Look for **OniStudio-v1.1.0-preview-win-x64-portable.zip** on the releases page.
 | [Oni Studio Live](src/OniStudio.LiveMod/README.md) | Run hooks, issue game orders, monitor conditions and record gameplay inside ONI | The local mod enabled in ONI and a local client to issue commands |
 | [Oni Studio MCP](src/OniStudio.Mcp/README.md) | Give an AI client access to the catalog, a save snapshot or the running game over stdio | .NET 10 and an MCP host. Live play also requires the connected mod |
 
-For live AI play, [build the experimental **OniStudioLiveTools** bundle](src/OniStudio.LiveMod/README.md#build-from-the-repository-root) and install its mod. Enable it in ONI and follow the restart prompt. Press Ctrl+F8 at the main menu or in a colony to connect. Configure your client to launch `McpTool/OniStudio.Mcp.exe --live`. The editor can stay closed. The editor ZIP contains neither companion.
+For live AI play, [download the **OniStudioLiveTools** bundle](https://github.com/SaltyPatron/OniStudio/releases/tag/live-v0.1.13-preview) and install its mod. Enable it in ONI and follow the restart prompt. Press Ctrl+F8 at the main menu or in a colony to connect. Configure your client to launch `McpTool/OniStudio.Mcp.exe --live`. The editor can stay closed. The editor ZIP contains neither companion.
 
 The [companion preview notes](docs/releases/live-v0.1.13-preview.md) explain the standalone mod, the MCP server and the combined bundle. Use a matching pair for live control. The bundled installer backs up the previous local mod. The optional server needs the .NET 10 runtime.
+
+## Check Workshop mods before launching ONI
+
+Open **Workshop mods** in the sidebar or find it with **Ctrl+K**. Studio checks installed Steam mods at startup and when the editor regains focus. It flags read-only directories that can interrupt updates and compares installed filenames with the matching local Steam archive. You can scan while playing.
+
+Close ONI, **Scan again**, select the repairs and review the counts before confirming. Studio clears read-only flags on the selected mod directories, restores missing files without replacing existing ones and backs up `mods.json` under `%LocalAppData%\OniStudio\Workshop\Backups`. If a healthy scan recorded a previous DLC selection, you can choose to restore it on recovery. Otherwise check the mod in ONI after launch. [How detection and repair work](docs/workshop-folder-errors.md)
 
 ## Start with a copy
 
