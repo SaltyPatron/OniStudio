@@ -9,10 +9,9 @@ public sealed class LiveConnectionTests : IDisposable
     private readonly string root = Directory.CreateTempSubdirectory("OniStudio-transport-").FullName;
     public void Dispose() => Directory.Delete(root, true);
 
-    [Fact]
+    [WindowsFact]
     public void RequestWakeIsScopedToOneSessionAndResetsAfterConsumption()
     {
-        if (!OperatingSystem.IsWindows()) return;
         string session = Guid.NewGuid().ToString("N");
         Assert.False(Live.Pulse(session));
         using (var wake = new RequestPulse(session))
@@ -27,7 +26,7 @@ public sealed class LiveConnectionTests : IDisposable
     }
 
     [Fact]
-    public void SessionRequiresAValidMarkerAndAnExclusiveLease()
+    public void SessionRejectsAnInvalidMarkerOrMissingLease()
     {
         string marker = Path.Combine(root, "current");
         Assert.Null(Live.FindSession(root));
@@ -36,10 +35,17 @@ public sealed class LiveConnectionTests : IDisposable
         string id = Guid.NewGuid().ToString("N");
         File.WriteAllText(marker, id);
         Assert.Null(Live.FindSession(root));
+    }
+
+    [WindowsFact]
+    public void SessionRequiresAnExclusiveWindowsLease()
+    {
+        string id = Guid.NewGuid().ToString("N");
+        File.WriteAllText(Path.Combine(root, "current"), id);
         string lease = Path.Combine(Directory.CreateDirectory(Path.Combine(root, id)).FullName, "active");
         using (File.Create(lease))
         {
-            if (OperatingSystem.IsWindows()) Assert.Equal(id, Live.FindSession(root));
+            Assert.Equal(id, Live.FindSession(root));
         }
         Assert.Null(Live.FindSession(root));
     }

@@ -40,7 +40,7 @@ public sealed class ElementCatalog
     private readonly Dictionary<int, ElementMember> _byHash;
     private readonly Dictionary<string, ElementMember> _byName;
 
-    private ElementCatalog(IEnumerable<ElementMember> members)
+    internal ElementCatalog(IEnumerable<ElementMember> members)
     {
         _byHash = members.ToDictionary(member => member.Hash);
         _byName = _byHash.Values.ToDictionary(member => member.Name, StringComparer.OrdinalIgnoreCase);

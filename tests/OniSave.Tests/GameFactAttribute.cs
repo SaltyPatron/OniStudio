@@ -4,6 +4,14 @@ using Xunit;
 
 namespace OniSave.Tests;
 
+public sealed class WindowsFactAttribute : FactAttribute
+{
+    public WindowsFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows()) Skip = "Requires Windows.";
+    }
+}
+
 public sealed class GameFactAttribute : FactAttribute
 {
     public GameFactAttribute(bool save = false, bool mixedWorlds = false)

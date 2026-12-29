@@ -46,6 +46,20 @@ public sealed class BlueprintAndMapToolTests
     [Fact]
     public void CellEditPowerToolsOperateAccurately()
     {
+        CheckCellEdits(new ElementCatalog([
+            new("SandStone", ElementNames.Sdbm("SandStone"), "Solid", "Rock"),
+            new("Water", ElementNames.Sdbm("Water"), "Liquid", "Water"),
+            new("Oxygen", ElementNames.Sdbm("Oxygen"), "Gas", "Gas"),
+            new("Granite", ElementNames.Sdbm("Granite"), "Solid", "Rock")
+        ]));
+    }
+
+    [GameFact]
+    public void CellEditsUseInstalledElementStates() =>
+        CheckCellEdits(ElementCatalog.LoadFresh(GameAssemblies.FindInstall()));
+
+    private static void CheckCellEdits(ElementCatalog elements)
+    {
         (SimGrid grid, ColonyWorld world) = CreateSyntheticGrid(32, 32);
         int sandstone = ElementNames.Sdbm("SandStone");
         int oxygen = ElementNames.Sdbm("Oxygen");
@@ -74,7 +88,6 @@ public sealed class BlueprintAndMapToolTests
         Assert.Equal(oxygen, grid.Element(grid.Index(15, 4)));
 
         // 3. ExcavateRadius clears Solid (SandStone) to Oxygen while preserving Liquid (Water at 5,5)!
-        ElementCatalog elements = ElementCatalog.Load();
         int excavated = CellEdit.ExcavateRadius(grid, world, 5, 5, 1, false, elements, o2Brush);
         Assert.Equal(8, excavated); // 9 cells minus the 1 Water cell
         Assert.Equal(water, grid.Element(grid.Index(5, 5)));

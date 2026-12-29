@@ -75,12 +75,16 @@ public sealed class WorkshopTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(_paths.Index));
         Assert.Equal("player settings", File.ReadAllText(Path.Combine(_folder, "config.json")));
         Assert.Equal(0, _service.Scan().Issues);
+    }
 
-        if (!OperatingSystem.IsWindows()) return;
+    [WindowsFact]
+    public void RepairReadOnlyDirectoryBeforeUpdatePreservesArchiveAttribute()
+    {
+        Repair(_service.Scan());
         string assets = Path.Combine(_folder, "assets");
         File.SetAttributes(assets, File.GetAttributes(assets) | FileAttributes.ReadOnly | FileAttributes.Archive);
         Index(version: 44);
-        scan = _service.Scan();
+        var scan = _service.Scan();
         var item = Assert.Single(scan.Items);
         Assert.True(item.Pending);
         Assert.False(item.Restore);
