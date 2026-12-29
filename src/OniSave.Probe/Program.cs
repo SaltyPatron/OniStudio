@@ -6,8 +6,69 @@ using OniSave.Save;
 using OniSave.Sim;
 using OniSave.Studio;
 
+if (args is ["--grant-compatible", string inputPath, string outputPath, .. var unknown])
+{
+    SkillRepair.Run(inputPath, outputPath, unknown);
+    return;
+}
+if (args is ["--grant-compatible", ..])
+    throw new ArgumentException("Usage: --grant-compatible input.sav new-output.sav [unknown-skill-to-remove ...]");
+
+if (args is ["--inventory", ..])
+{
+    if (args.Length is < 2 or > 3)
+        throw new ArgumentException("Usage: --inventory output.json [OniStudioLive.dll]");
+    string install = GameAssemblies.FindInstall() ?? throw new InvalidOperationException("Set ONI_INSTALL to the game root.");
+    var index = GameSystemInventory.Read(Path.Combine(install, "OxygenNotIncluded_Data", "Managed"), args.ElementAtOrDefault(2));
+    using var file = new FileStream(args[1], FileMode.CreateNew, FileAccess.Write);
+    System.Text.Json.JsonSerializer.Serialize(file, index, System.Text.Json.JsonSerializerOptions.Web);
+    Console.WriteLine($"{index.Types.Length} types, {index.GameHashes.Count} game hashes, {index.Types.Sum(t => t.Events.Length)} declared events");
+    foreach (var group in index.Types.Where(t => !t.Abstract).SelectMany(t => t.Categories).GroupBy(x => x).OrderBy(g => g.Key, StringComparer.Ordinal))
+        Console.WriteLine($"{group.Key} {group.Count()}");
+    return;
+}
+
 string DefaultSave() => ColonyFiles.Discover().FirstOrDefault()?.Path
-    ?? @"C:\Users\ahart\OneDrive\Documents\Klei\OxygenNotIncluded\save_files\Grok\Grok.edited Cycle 6.sav";
+    ?? throw new FileNotFoundException("No local ONI saves found. Specify a .sav path.");
+
+if (args is ["--uses", .. var memberQueries] && memberQueries.Length != 0)
+{
+    MemberUses.Run(memberQueries);
+    return;
+}
+
+if (args is ["--templates"] or ["--templates", _])
+{
+    var directory = ColonySave.Load(args.Length > 1 ? args[1] : DefaultSave()).Templates;
+    var inventory = TemplateLibrary.Inspect(directory);
+    Console.WriteLine($"Saved {directory.Templates.Count}, referenced but absent {inventory.Count(t => t.Saved == null)}");
+    foreach (var entry in inventory.Where(t => t.Saved == null))
+    {
+        string fields;
+        try { fields = string.Join(", ", TemplateLibrary.ReadInstalled(entry.Name).Members.Select(m => m.Name)); }
+        catch (Exception ex) { fields = ex.GetBaseException().Message; }
+        Console.WriteLine($"{entry.Name} [{fields}] from {string.Join(", ", entry.UsedBy)}");
+    }
+    return;
+}
+
+if (args is ["--verify-super"])
+{
+    Environment.ExitCode = SuperVerifier.Run();
+    return;
+}
+
+if (args is ["--probe-health"])
+{
+    HealthStateProbe.Run();
+    return;
+}
+
+if (args is ["--verify-local"])
+{
+    Environment.ExitCode = RoundTripVerifier.Run();
+    return;
+}
 
 if (args.Contains("--studio-test"))
 {
@@ -168,7 +229,7 @@ if (args.Contains("--catalog"))
         return;
     }
 
-    string savePath = @"C:\Users\ahart\OneDrive\Documents\Klei\OxygenNotIncluded\cloud_save_files\76561197987451559\The Underground Antfarm\The Underground Antfarm.sav";
+    string savePath = args.FirstOrDefault(arg => !arg.StartsWith("--")) ?? DefaultSave();
     ColonySave colony = ColonySave.Load(savePath);
     var enumNames = new HashSet<string>(StringComparer.Ordinal);
     var interesting = new List<string>();
@@ -465,7 +526,7 @@ if (args.Contains("--validate"))
         ? $"uncompressed body matches ({original.OriginalBody.Length:N0} bytes)"
         : $"uncompressed body differs at {bodyAt}");
 
-    string written = @"D:\Temp\oni-roundtrip.sav";
+    string written = Path.Combine(Path.GetTempPath(), $"oni-roundtrip-{Guid.NewGuid():N}.sav");
     File.WriteAllBytes(written, original.Write());
     ColonySave reloaded = ColonySave.Load(written);
     int reloadAt = FirstMismatch(original.OriginalBody, reloaded.OriginalBody);
@@ -504,14 +565,16 @@ if (args.Contains("--validate"))
 if (args.Contains("--simload"))
 {
     string source = args.FirstOrDefault(arg => !arg.StartsWith("--"))
-        ?? @"D:\Temp\oni-roundtrip.sav";
+        ?? DefaultSave();
+    string log = Path.Combine(Path.GetTempPath(), $"oni-simload-{Guid.NewGuid():N}.log");
+    Console.WriteLine($"Log file {log}");
     void Mark(string step)
     {
-        File.AppendAllText(@"D:\Temp\oni-simload.log", step + Environment.NewLine);
+        File.AppendAllText(log, step + Environment.NewLine);
         Console.WriteLine(step);
     }
 
-    File.WriteAllText(@"D:\Temp\oni-simload.log", "");
+    File.WriteAllText(log, "");
     Mark("load " + source);
     ColonySave colony = ColonySave.Load(source);
     int width = colony.Body.Root.Find("WidthInCells") is KNumber widthNumber ? (int)widthNumber.Signed : 0;

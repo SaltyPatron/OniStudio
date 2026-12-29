@@ -17,10 +17,11 @@
                     <ComboBoxItem Content="Prefabs &amp; Anims"/>
                 </ComboBox>
                 <TextBlock Text="Search:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource App.Muted}"/>
-                <TextBox x:Name="QueryBox" Width="260" TextChanged="FilterChanged"/>
+                <TextBox x:Name="QueryBox" Style="{StaticResource SearchField}" Tag="Search this category   Ctrl+F" Width="260" TextChanged="FilterChanged"/>
                 <TextBlock x:Name="CountText" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource App.Muted}"/>
             </WrapPanel>
         </Border>
+        <TextBlock DockPanel.Dock="Bottom" Margin="16,0,16,10" Foreground="{DynamicResource App.Muted}" Text="Local game definitions   ·   Use Ctrl+K to open a prefab in the spawner or find a saved object." TextWrapping="Wrap"/>
         <ListBox x:Name="CatalogList" Margin="14"/>
     </DockPanel>
 </UserControl>

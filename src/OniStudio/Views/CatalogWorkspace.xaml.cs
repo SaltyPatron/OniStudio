@@ -12,7 +12,16 @@ public partial class CatalogWorkspace : UserControl
     {
         InitializeComponent();
         _session = session;
-        _session.SaveChanged += Refresh;
+        int fixedCount = CategoryBox.Items.Count;
+        void UpdateGroups()
+        {
+            while (CategoryBox.Items.Count > fixedCount) CategoryBox.Items.RemoveAt(fixedCount);
+            foreach (string group in session.Items.Categories)
+                CategoryBox.Items.Add(new ComboBoxItem { Content = group });
+            if (CategoryBox.SelectedIndex < 0) CategoryBox.SelectedIndex = 0;
+            Refresh();
+        }
+        _session.SaveChanged += UpdateGroups;
     }
 
     public void Refresh()
@@ -41,10 +50,16 @@ public partial class CatalogWorkspace : UserControl
                 .Select(t => $"{t.Label} ({t.Id})  [{t.Group}]" +
                              (t.RequiredDlcIds?.Count > 0 ? $"  •  DLC=[{string.Join(",", t.RequiredDlcIds)}]" : "")),
             "Geyser Physics" => c.GeyserSpecs.Count > 0
-                ? c.GeyserSpecs.Select(g => $"{c.DisplayOf(g.Id)}  •  {_session.Elements.NameOf(g.ElementHash)} @ {g.TemperatureK - 273.15f:0.#} °C  •  Rate {g.MinRatePerCycle:N0}..{g.MaxRatePerCycle:N0} g/s  •  MaxP {g.MaxPressure:0.#} kg")
+                ? c.GeyserSpecs.Select(g => $"{c.DisplayOf(g.Id)}  •  {_session.Elements.NameOf(g.ElementHash)} @ {g.TemperatureK - 273.15f:0.#} °C  •  Rate {g.MinRatePerCycle:N0}..{g.MaxRatePerCycle:N0} kg/active cycle  •  MaxP {g.MaxPressure:0.#} kg")
                 : c.Geysers.Select(g => $"{c.DisplayOf(g)}  •  Anim={(c.TryGetPrefabAnim("GeyserGeneric_" + g, out string a) ? a : "-")}"),
             "Techs" => c.Techs.Select(t => c.DisplayOf(t)),
-            _ => c.Prefabs.Select(p => $"{c.DisplayOf(p.Id)}  [{p.Category}]  •  Anim={p.AnimName ?? "-"}"),
+            _ => c.Prefabs.Concat(_session.Elements.Members.Where(m => cat != "Prefabs & Anims" && c.Prefab(m.Name).Id == null)
+                    .Select(m => new GameCatalog.PrefabInfo(m.Name, m.Kind)))
+                .Where(p => cat == "Prefabs & Anims" || _session.Items.Matches(p.Id, cat))
+                .OrderBy(p => c.LabelOf(p.Id)).Select(p => $"{c.DisplayOf(p.Id)}  [{string.Join(", ", _session.Items.Groups(p.Id))}]" +
+                    (p.Food is { } f ? $"  •  {f.Kcal:N0} kcal/unit  •  {(f.CanRot ? "Perishable" : "Shelf stable")}" : "") +
+                    (p.Medical is { } m ? $"  •  {m.Station ?? "Self administered"}  {string.Join(", ", m.Cures)} {m.Effect}" : "") +
+                    $"  •  Anim={p.AnimName ?? "-"}"),
         };
 
         if (!string.IsNullOrEmpty(q))

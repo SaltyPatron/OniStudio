@@ -25,6 +25,7 @@ public partial class ResourcesWorkspace : UserControl
     {
         InitializeComponent();
         _session = session;
+        InitializeItems();
         _critMode.Items.Add("Critters & Eggs");
         _critMode.Items.Add("Wild Critters");
         _critMode.Items.Add("Tame Critters");
@@ -42,6 +43,7 @@ public partial class ResourcesWorkspace : UserControl
 
     public void Refresh()
     {
+        RefreshItems();
         MaterialsBar.Children.Clear();
         MaterialsPanel.Children.Clear();
         BuildingsBar.Children.Clear();

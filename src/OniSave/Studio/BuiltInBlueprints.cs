@@ -3,7 +3,7 @@ using OniSave.Sim;
 namespace OniSave.Studio;
 
 /// <summary>
-/// Built-in library of iconic, community-proven Oxygen Not Included contraptions plus user
+/// Built-in library of experimental Oxygen Not Included contraptions plus user
 /// custom blueprint persistence (<c>%LocalAppData%\OniStudio\blueprints\*.onibp.json</c>).
 /// Every blueprint uses parameterized material/fluid/gas roles so players can stamp Early,
 /// Mid, or Endgame variants (or pick any element) without editing layouts.
@@ -42,6 +42,7 @@ public static class BuiltInBlueprints
 
         // ── Power & Industry ──────────────────────────────────────────────
         BuildGeothermalInjector(),
+        BuildBufferedHeatTap(),
         BuildPetroleumBoilerCore(),
         BuildPowerSpineBank(),
 
@@ -60,7 +61,7 @@ public static class BuiltInBlueprints
             "powerless-gas-filter",
             "Powerless Gas Filter (1 g/s Loop)",
             "Powerless Filters",
-            "Zero-watt mechanical gas filter using a 1 g/s primed valve loop. Pre-primed with Target Gas packets so it starts filtering on tick 1.",
+            "Zero-watt mechanical gas filter using a 1 g/s primed valve loop. Pre-primed with Target Gas packets.",
             "Connect mixed gas input to left inlet (x=0,y=2). Filtered Target Gas exits top-right (x=6,y=4); rejected gases pass straight out bottom-right (x=6,y=2). Never let the filtered output back up — add a bridge overflow if needed.",
             7, 5);
 
@@ -126,7 +127,7 @@ public static class BuiltInBlueprints
             "double-liquid-lock",
             "Vacuum-Sealed Double Liquid Lock",
             "Locks & Storage",
-            "Perfect thermal and gas isolation lock: two bead liquid locks separated by a true vacuum chamber. Zero heat transfer across rooms.",
+            "Two bead liquid locks separated by a vacuum chamber. Check the thermal path through adjacent tiles.",
             "Uses your selected Fluid (Crude Oil / Petroleum / Naphtha / Visco-Gel). Keep off-gassing debris out of the center vacuum tile (x=4,y=1..2).",
             9, 5);
 
@@ -173,7 +174,7 @@ public static class BuiltInBlueprints
             "Infinite Gas Storage (Submerged Vent)",
             "Locks & Storage",
             "Overpressure-immune gas vault using a 200 g liquid film over a Gas Vent plus an internal Gas Pump and Atmo Sensor.",
-            "Pipe incoming gas to the Gas Vent at (x=2,y=1). Because the vent sits in < 2 kg of liquid (default 0.2 kg Fluid), it never overpressurizes. Connect the Gas Pump output to your colony consumers.",
+            "Pipe incoming gas to the Gas Vent at (x=2,y=1). The thin liquid film is intended to prevent overpressure. Check vent coverage under load. Connect the Gas Pump output to your colony consumers.",
             7, 6);
 
         b.InsulatedBoxBorder(0, 0, 6, 5);
@@ -185,7 +186,7 @@ public static class BuiltInBlueprints
 
         b.Add("GasVent", 2, 1, 1, 1, BlueprintElementRole.Metal, 50f);
         b.Add("GasPump", 4, 1, 2, 2, BlueprintElementRole.Metal, 50f);
-        b.Add("LogicPressureSensor", 3, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 500f, activateAbove: true);
+        b.Add("LogicPressureSensorGas", 3, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 500f, activateAbove: true);
 
         // Input pipe into vent, output pipe out of pump
         b.GasPipeLine(2, 1, 2, 5);
@@ -245,7 +246,7 @@ public static class BuiltInBlueprints
             "chlorine-germ-room",
             "Chlorine Germ-Kill Room",
             "Locks & Storage",
-            "Three chained Liquid Reservoirs submerged in pure 2 kg Chlorine Gas to eradicate 100% of Food Poisoning & Slimelung germs automatically.",
+            "Three chained Liquid Reservoirs submerged in pure 2 kg Chlorine Gas to reduce germs. Verify residence time before connecting drinking water.",
             "Keep reservoirs full of germy water; continuous flow through 3 chained tanks kills germs faster than new water enters. Add a liquid lock outside the door if duplicants enter.",
             12, 6);
 
@@ -325,7 +326,7 @@ public static class BuiltInBlueprints
 
         // 1 Hydrogen Gas Pump in the upper hood (x=11, y=9) + Atmo Sensor (> 450 g)
         b.Add("GasPump", 11, 9, 2, 2, BlueprintElementRole.Metal, 50f);
-        b.Add("LogicPressureSensor", 13, 9, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 450f, activateAbove: true);
+        b.Add("LogicPressureSensorGas", 13, 9, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 450f, activateAbove: true);
 
         // 6 Oxygen Gas Pumps along the lower floor (3 left, 3 right) + 2 Atmo Sensors (> 750 g)
         b.Add("GasPump", 2, 1, 2, 2, BlueprintElementRole.Metal, 50f);
@@ -335,8 +336,8 @@ public static class BuiltInBlueprints
         b.Add("GasPump", 18, 1, 2, 2, BlueprintElementRole.Metal, 50f);
         b.Add("GasPump", 21, 1, 2, 2, BlueprintElementRole.Metal, 50f);
 
-        b.Add("LogicPressureSensor", 11, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 750f, activateAbove: true);
-        b.Add("LogicPressureSensor", 13, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 750f, activateAbove: true);
+        b.Add("LogicPressureSensorGas", 11, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 750f, activateAbove: true);
+        b.Add("LogicPressureSensorGas", 13, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 750f, activateAbove: true);
 
         // 2 Hydrogen Generators + Smart Battery in top wings (self-powered!)
         b.Add("HydrogenGenerator", 2, 9, 4, 3, BlueprintElementRole.Metal, 800f);
@@ -412,12 +413,12 @@ public static class BuiltInBlueprints
         b.Add("Electrolyzer", 8, 6, 2, 2, BlueprintElementRole.Metal, 100f);
 
         b.Add("GasPump", 6, 9, 2, 2, BlueprintElementRole.Metal, 50f);
-        b.Add("LogicPressureSensor", 8, 9, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 450f, activateAbove: true);
+        b.Add("LogicPressureSensorGas", 8, 9, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 450f, activateAbove: true);
 
         b.Add("GasPump", 2, 1, 2, 2, BlueprintElementRole.Metal, 50f);
         b.Add("GasPump", 6, 1, 2, 2, BlueprintElementRole.Metal, 50f);
         b.Add("GasPump", 10, 1, 2, 2, BlueprintElementRole.Metal, 50f);
-        b.Add("LogicPressureSensor", 9, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 750f, activateAbove: true);
+        b.Add("LogicPressureSensorGas", 9, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 750f, activateAbove: true);
 
         b.Add("HydrogenGenerator", 1, 9, 4, 3, BlueprintElementRole.Metal, 800f);
         b.Add("BatterySmart", 11, 9, 2, 2, BlueprintElementRole.Metal, 200f);
@@ -452,8 +453,8 @@ public static class BuiltInBlueprints
             "submerged-hydra",
             "Submerged Hydra SPOM (Dual Vault)",
             "Oxygen & Life Support",
-            "Two submerged Electrolyzers sitting in layered Water + Brine (150 kg each) that run at 100% uptime forever, automatically sorting H₂ left and O₂ right into infinite vaults.",
-            "Because the Electrolyzers sit in < 350 kg dual liquid layers, they NEVER overpressurize and require zero filter power. Feed 2 kg/s Water along y=2.",
+            "Two submerged Electrolyzers sitting in layered Water + Brine (150 kg each) to test separation into H₂ and O₂ chambers.",
+            "Check for overpressure and displaced liquid after starting the pumps. Feed 2 kg/s Water along y=2.",
             15, 10);
 
         b.InsulatedBoxBorder(0, 0, 14, 9);
@@ -523,7 +524,7 @@ public static class BuiltInBlueprints
         // 4 Sinks near door, 4 Lavatories inside, 1 Water Sieve on far right
         for (int i = 0; i < 4; i++)
         {
-            b.Add("WashSink", 2 + (i * 2), 1, 2, 2, BlueprintElementRole.Metal, 100f);
+            b.Add("WashSink", 2 + (i * 2), 1, 2, 3, BlueprintElementRole.Metal, 100f);
         }
 
         for (int i = 0; i < 4; i++)
@@ -565,7 +566,7 @@ public static class BuiltInBlueprints
         b.FillRoomGas(1, 6, 9, 10);
 
         // Thermo Aquatuner (3×2) inside steam room + Steam Turbine (5×3) centered on insulated ceiling
-        b.Add("LiquidConditioner", 4, 1, 3, 2, BlueprintElementRole.Metal, 1200f);
+        b.Add("LiquidConditioner", 4, 1, 2, 2, BlueprintElementRole.Metal, 1200f);
         b.Add("SteamTurbine2", 3, 6, 5, 3, BlueprintElementRole.Metal, 800f);
 
         // Liquid Pipe Thermo Sensor just before Aquatuner input + bypass bridge so coolant never freezes
@@ -644,8 +645,8 @@ public static class BuiltInBlueprints
         b.LiquidRadiantLine(11, 3, 16, 3);
 
         // Twin Aquatuners in steam deck + Steam Turbine above
-        b.Add("LiquidConditioner", 3, 7, 3, 2, BlueprintElementRole.Metal, 1200f);
-        b.Add("LiquidConditioner", 12, 7, 3, 2, BlueprintElementRole.Metal, 1200f);
+        b.Add("LiquidConditioner", 3, 7, 2, 2, BlueprintElementRole.Metal, 1200f);
+        b.Add("LiquidConditioner", 12, 7, 2, 2, BlueprintElementRole.Metal, 1200f);
         b.Add("LiquidConduitTemperatureSensor", 2, 8, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 82f, activateAbove: true);
         b.Add("LiquidConduitTemperatureSensor", 11, 8, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 18f, activateAbove: true);
         b.Add("SteamTurbine2", 7, 10, 5, 3, BlueprintElementRole.Metal, 800f);
@@ -671,42 +672,45 @@ public static class BuiltInBlueprints
             "refinery-steam-sauna",
             "Double Turbine Metal Refinery Sauna",
             "Cryo & Cooling",
-            "Industrial Steel & Metal Refinery that dumps 100% of coolant heat via radiant pipes into a 150 °C Steam room powered by 2 Steam Turbines (net power positive for Steel!).",
+            "A refinery with a radiant coolant loop and two turbines over a 150 °C steam chamber. Measure net power under load.",
             "Uses Petroleum or Crude Oil as refinery coolant in a closed radiant loop. Connect heavy power & drop raw ore near the Refinery.",
-            15, 12);
+            15, 14);
 
-        // Steam chamber (y=0..5), Turbine & Refinery floor above (y=6..11)
+        // Steam chamber, turbine deck and refinery work floor.
         b.InsulatedBoxBorder(0, 0, 14, 5);
         b.FillFixedCells(1, 1, 13, 4, "Steam", 80f, 423.15f); // 150 °C Steam
-        b.FillRoomGas(0, 6, 14, 11);
+        b.FillRoomGas(0, 6, 14, 13);
 
         // 2 Steam Turbines across ceiling
         b.Add("SteamTurbine2", 2, 6, 5, 3, BlueprintElementRole.Metal, 800f);
         b.Add("SteamTurbine2", 8, 6, 5, 3, BlueprintElementRole.Metal, 800f);
 
         // Metal Refinery sitting on an insulated work floor to the right/above
-        b.Add("MetalRefinery", 5, 9, 4, 3, BlueprintElementRole.Metal, 800f);
+        for (int x = 5; x <= 7; x++) b.InsulatedTile(x, 9);
+        b.Add("MetalRefinery", 5, 10, 3, 4, BlueprintElementRole.Metal, 800f);
 
         // Radiant coolant loop snake through steam box
         b.LiquidRadiantLine(2, 2, 12, 2);
         b.LiquidRadiantLine(2, 3, 12, 3);
         b.LiquidPipeLine(2, 2, 2, 3);
         b.LiquidPipeLine(12, 2, 12, 3);
-        b.LiquidPipeLine(5, 3, 5, 9);
-        b.LiquidPipeLine(8, 3, 8, 9);
+        b.LiquidPipeLine(5, 3, 5, 11);
+        b.LiquidPipeLine(7, 3, 7, 10);
 
         // Turbine exhaust vents
         b.Add("LiquidVent", 4, 4, 1, 1, BlueprintElementRole.Metal, 50f);
         b.Add("LiquidVent", 10, 4, 1, 1, BlueprintElementRole.Metal, 50f);
-        b.LiquidPipeLine(4, 4, 4, 7);
-        b.LiquidPipeLine(10, 4, 10, 7);
+        b.LiquidPipeLine(4, 4, 4, 8);
+        b.LiquidPipeLine(4, 8, 6, 8);
+        b.LiquidPipeLine(10, 4, 10, 8);
+        b.LiquidPipeLine(10, 8, 12, 8);
 
         // Prime Petroleum/Fluid coolant
         b.PrimeLiquid(5, 4, BlueprintElementRole.Fluid, 10f, tempK: 393.15f);
-        b.PrimeLiquid(8, 4, BlueprintElementRole.Fluid, 10f, tempK: 393.15f);
+        b.PrimeLiquid(7, 4, BlueprintElementRole.Fluid, 10f, tempK: 393.15f);
 
         b.WireLine(2, 6, 12, 6, refined: true);
-        b.WireLine(5, 9, 12, 9, refined: true);
+        b.WireLine(5, 10, 12, 10, refined: true);
 
         return b.Finish();
     }
@@ -714,6 +718,38 @@ public static class BuiltInBlueprints
     // =========================================================================
     // 14. GEOTHERMAL STEAM POWER INJECTOR
     // =========================================================================
+    private static ColonyBlueprint BuildBufferedHeatTap()
+    {
+        var b = new BlueprintBuilder(
+            "buffered-heat-tap", "Two-stage volcano heat tap", "Power & Industry",
+            "Experimental. Independent airlocks charge a steam buffer up to 300 °C and feed a second chamber up to 190 °C.",
+            "Use steel or better. Connect the bottom contact to a heat spike and the top contact to a load. Watch both temperatures and door delays under load. No turbine or cooling loop included.",
+            9, 13);
+        b.InsulatedBoxBorder(0, 0, 8, 12);
+        b.FillFixedCells(1, 1, 7, 11, "Vacuum", 0f);
+        foreach (var (level, cutoff) in new[] { (0, 573.15f), (6, 463.15f) })
+        {
+            // The closed door bridges two metal contacts. Green opens the gap into vacuum.
+            foreach (int y in new[] { level, level + 3 })
+            {
+                for (int x = 1; x <= 7; x++)
+                {
+                    b.ClearSolidAt(x, y);
+                    if (x == 4) b.Add("MetalTile", x, y, 1, 1, BlueprintElementRole.Metal, 100f, writeSolidCell: true);
+                    else b.InsulatedTile(x, y);
+                }
+            }
+            b.Add("PressureDoor", 4, level + 1, 1, 2, BlueprintElementRole.Metal, 200f);
+            b.FillFixedCells(1, level + 4, 7, level + 5, "Steam", 50f, 423.15f);
+            b.Add("LogicTemperatureSensor", 4, level + 4, 1, 1, BlueprintElementRole.Metal, 25f,
+                threshold: cutoff, activateAbove: true);
+            b.LogicLine(4, level + 1, 4, level + 4);
+        }
+        b.ClearSolidAt(4, 12);
+        b.Add("MetalTile", 4, 12, 1, 1, BlueprintElementRole.Metal, 100f, writeSolidCell: true);
+        return b.Finish();
+    }
+
     private static ColonyBlueprint BuildGeothermalInjector()
     {
         var b = new BlueprintBuilder(
@@ -733,18 +769,20 @@ public static class BuiltInBlueprints
         b.SetCell(4, 1, "Vacuum", 0f);
         b.SetCell(4, 2, "Vacuum", 0f);
         // Conductive metal spike above & below the airlock
+        b.ClearSolidAt(4, 0);
+        b.ClearSolidAt(4, 3);
         b.Add("MetalTile", 4, 0, 1, 1, BlueprintElementRole.Metal, 100f, writeSolidCell: true);
         b.Add("MetalTile", 4, 3, 1, 1, BlueprintElementRole.Metal, 100f, writeSolidCell: true);
         b.Add("PressureDoor", 4, 1, 1, 2, BlueprintElementRole.Metal, 200f);
 
         // Steam Turbine + Thermo Sensor (< 195 °C closes door to pull heat)
         b.Add("SteamTurbine2", 2, 9, 5, 3, BlueprintElementRole.Metal, 800f);
-        b.Add("LogicTemperatureSensor", 3, 5, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 468.15f, activateAbove: false);
+        b.Add("LogicTemperatureSensor", 3, 5, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 468.15f, activateAbove: true);
         b.Add("LiquidVent", 6, 7, 1, 1, BlueprintElementRole.Metal, 50f);
 
-        b.LiquidPipeLine(6, 7, 6, 10);
+        b.LiquidPipeLine(6, 7, 6, 11);
         b.LogicLine(3, 5, 4, 5);
-        b.LogicLine(4, 2, 4, 5);
+        b.LogicLine(4, 1, 4, 5);
         b.WireLine(2, 9, 7, 9, refined: true);
 
         return b.Finish();
@@ -770,7 +808,7 @@ public static class BuiltInBlueprints
 
         // Boiler chamber on left (x=1..4, y=2..8) with hot Petroleum @ 405 °C (678 K)
         for (int y = 2; y <= 7; y++) b.InsulatedTile(5, y);
-        b.Add("MetalTile", 2, 1, 1, 1, BlueprintElementRole.Metal, 100f, writeSolidCell: true);
+        b.ClearSolidAt(2, 0);
         b.Add("MetalTile", 3, 1, 1, 1, BlueprintElementRole.Metal, 100f, writeSolidCell: true);
         b.Add("PressureDoor", 2, 0, 1, 2, BlueprintElementRole.Metal, 200f);
         b.FillFixedCells(1, 2, 4, 4, "Petroleum", 740f, 678.15f);
@@ -788,12 +826,13 @@ public static class BuiltInBlueprints
         b.FillFixedCells(6, 1, 14, 2, "Petroleum", 740f, 368.15f);
         b.Add("LiquidPump", 12, 1, 2, 2, BlueprintElementRole.Metal, 100f);
         b.Add("LiquidVent", 4, 8, 1, 1, BlueprintElementRole.Metal, 50f);
-        b.Add("LogicTemperatureSensor", 3, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 678.15f, activateAbove: false);
+        b.Add("LogicTemperatureSensor", 3, 3, 1, 1, BlueprintElementRole.Metal, 25f, threshold: 678.15f, activateAbove: true);
 
         // Connect counterflow radiant snake upward to boiler vent
         b.LiquidPipeLine(15, 1, 14, 1);
         b.LiquidPipeLine(14, 1, 14, 8);
         b.LiquidPipeLine(4, 8, 14, 8);
+        b.LogicLine(2, 0, 2, 1);
         b.LogicLine(2, 1, 3, 1);
         b.LogicLine(3, 1, 3, 3);
         b.WireLine(12, 1, 15, 1, refined: true);
@@ -1063,6 +1102,7 @@ public static class BuiltInBlueprints
             float? valveFlowKgPerSec = null,
             bool writeSolidCell = false)
         {
+            if (_bp.Buildings.Any(b => b.X == x && b.Y == y && b.PrefabId == prefabId)) return;
             _bp.Buildings.Add(new BlueprintBuilding
             {
                 PrefabId = prefabId,
@@ -1250,7 +1290,9 @@ public static class BlueprintLibrary
             .Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
         if (string.IsNullOrWhiteSpace(safe)) safe = "blueprint_" + Guid.NewGuid().ToString("N")[..6];
         string path = Path.Combine(UserDirectory, safe + ".onibp.json");
-        File.WriteAllText(path, BlueprintEngine.SerializeJson(bp));
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(BlueprintEngine.SerializeJson(bp));
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Write(bytes);
         return path;
     }
 

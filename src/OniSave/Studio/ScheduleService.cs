@@ -5,9 +5,13 @@ using OniSave.Sim;
 
 namespace OniSave.Studio;
 
+public enum ShiftPattern { Standard, Marathon, SleepThenBreak }
+
 public sealed class ScheduleSummary
 {
     public required KObj RawSchedule { get; init; }
+
+    public bool? AlarmEnabled => (RawSchedule.Find("alarmActivated") as KBool)?.Value;
 
     public required string Name { get; set; }
 
@@ -26,27 +30,6 @@ public static class ScheduleService
 {
     private const string SchedulableRefType = "Ref`1[[Schedulable, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null]]";
 
-    private static readonly (string ChoreGroup, string[] SkillGroups, string[] Attributes)[] ChoreGroupMappings =
-    [
-        ("Dig", ["Mining"], ["Digging"]),
-        ("Build", ["Building"], ["Construction"]),
-        ("Research", ["Research"], ["Learning"]),
-        ("Cook", ["Cooking"], ["Cooking"]),
-        ("Farming", ["Farming"], ["Botanist"]),
-        ("Ranching", ["Ranching"], ["Ranching"]),
-        ("MachineOperating", ["Technicals"], ["Machinery"]),
-        ("MedicalAid", ["MedicalAid"], ["Caring"]),
-        ("Art", ["Art"], ["Art"]),
-        ("Combat", ["Combat"], ["Athletics", "Strength"]),
-        ("Rocketry", ["Rocketry"], ["SpaceNavigation", "Learning"]),
-        ("Hauling", ["Hauling", "Suits"], ["Strength", "Athletics"]),
-        ("Storage", ["Hauling"], ["Strength"]),
-        ("Basekeeping", ["Basekeeping"], ["Strength", "Athletics"]),
-        ("LifeSupport", ["Hauling", "Technicals"], ["Strength", "Machinery"]),
-        ("Toggle", ["Technicals", "Basekeeping"], ["Athletics", "Machinery"]),
-        ("Recreation", [], []),
-    ];
-
     public static List<(string ChoreGroupId, int Priority)> GetChorePriorities(GameObjectRecord dupe, GameCatalog catalog)
     {
         var result = new List<(string, int)>();
@@ -55,7 +38,6 @@ public static class ScheduleService
 
         var hashToChore = new Dictionary<int, string>();
         foreach (string cg in catalog.ChoreGroups) hashToChore[ElementNames.Sdbm(cg)] = cg;
-        foreach (var (cg, _, _) in ChoreGroupMappings) hashToChore.TryAdd(ElementNames.Sdbm(cg), cg);
 
         var byId = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (KPair pair in map.Entries)
@@ -69,11 +51,8 @@ public static class ScheduleService
             }
         }
 
-        foreach (var (cg, _, _) in ChoreGroupMappings)
-        {
-            if (byId.TryGetValue(cg, out int prio)) result.Add((cg, prio));
-            else if (catalog.ChoreGroups.Contains(cg, StringComparer.Ordinal)) result.Add((cg, 3));
-        }
+        foreach (string cg in catalog.ChoreGroups)
+            result.Add((cg, byId.GetValueOrDefault(cg, 3)));
 
         return result;
     }
@@ -106,11 +85,14 @@ public static class ScheduleService
         priority = Math.Clamp(priority, 0, 5);
         foreach (GameObjectRecord dupe in DuplicantService.GetDuplicants(save))
         {
-            foreach (var (cg, _, _) in ChoreGroupMappings)
-            {
-                SetChorePriority(dupe, cg, cg == "Recreation" ? 3 : priority);
-            }
+            SetWorkPriorities(dupe, catalog, priority);
         }
+    }
+
+    public static void SetWorkPriorities(GameObjectRecord dupe, GameCatalog catalog, int priority)
+    {
+        foreach (var group in catalog.ChoreDefinitions.Values)
+            if (group.UserPrioritizable) SetChorePriority(dupe, group.Id, priority);
     }
 
     public static int AutoOptimizePriorities(ColonySave save, GameCatalog catalog)
@@ -126,53 +108,33 @@ public static class ScheduleService
             var attrDict = DuplicantService.GetAttributeLevels(dupe, catalog)
                 .ToDictionary(a => a.AttributeId, a => a.Level, StringComparer.OrdinalIgnoreCase);
             var traits = new HashSet<string>(DuplicantService.GetTraits(dupe), StringComparer.OrdinalIgnoreCase);
-
-            foreach (var (cg, skillGroups, attrs) in ChoreGroupMappings)
+            var personal = GetChorePriorities(dupe, catalog).ToDictionary(p => p.ChoreGroupId, p => p.Priority);
+            foreach (var group in catalog.ChoreDefinitions.Values)
             {
-                if (cg == "Recreation")
-                {
-                    SetChorePriority(dupe, cg, 3);
-                    continue;
-                }
+                string cg = group.Id;
+                if (!group.UserPrioritizable || personal.GetValueOrDefault(cg) == 0 ||
+                    group.DisablingTraits.Any(traits.Contains)) continue;
 
-                if ((cg == "Research" && traits.Contains("CantResearch"))
-                    || (cg == "Cook" && traits.Contains("CantCook"))
-                    || (cg == "Dig" && traits.Contains("CantDig"))
-                    || (cg == "Build" && traits.Contains("CantBuild"))
-                    || (cg == "Combat" && traits.Contains("ScaredyCat"))
-                    || (cg == "Art" && traits.Contains("Uncultured"))
-                    || (cg == "MedicalAid" && traits.Contains("Hemophobia")))
-                {
-                    scores[(i, cg)] = -100f;
-                    SetChorePriority(dupe, cg, 0);
-                    continue;
-                }
-
-                float score = 0f;
-                foreach (string sg in skillGroups)
-                {
-                    if (interests.Contains(sg)) score += 25f;
-                }
-
-                if (attrs.Length > 0) score += (float)attrs.Average(a => attrDict.GetValueOrDefault(a, 0));
+                // This is an editor recommendation. ONI's interrupt priorities
+                // and trait permissions remain independent of this weight.
+                float score = group.Interests.Count(interests.Contains) * 25f + attrDict.GetValueOrDefault(group.Attribute);
                 scores[(i, cg)] = score;
 
                 int prio = score >= 25f ? 5 : score >= 8f ? 4 : 3;
                 SetChorePriority(dupe, cg, prio);
             }
 
-            var ranked = ChoreGroupMappings
-                .Where(m => m.ChoreGroup is not ("Recreation" or "Combat" or "Rocketry"))
-                .Select(m => (m.ChoreGroup, Score: scores.GetValueOrDefault((i, m.ChoreGroup), 0f)))
-                .Where(x => x.Score >= 0f)
+            var ranked = catalog.ChoreGroups
+                .Where(cg => cg is not ("Combat" or "Rocketry") && scores.ContainsKey((i, cg)))
+                .Select(cg => (ChoreGroup: cg, Score: scores[(i, cg)]))
                 .OrderByDescending(x => x.Score)
-                .ThenBy(x => (i + x.ChoreGroup.GetHashCode()) & 0x7FFFFFFF)
+                .ThenBy(x => x.ChoreGroup, StringComparer.Ordinal)
                 .ToList();
 
             for (int r = 0; r < ranked.Count; r++)
             {
                 if (r < 3) SetChorePriority(dupe, ranked[r].ChoreGroup, 5);
-                else if (r < 6 && scores.GetValueOrDefault((i, ranked[r].ChoreGroup), 0f) < 25f) SetChorePriority(dupe, ranked[r].ChoreGroup, 4);
+                else if (r < 6 && ranked[r].Score < 25f) SetChorePriority(dupe, ranked[r].ChoreGroup, 4);
             }
         }
 
@@ -181,41 +143,51 @@ public static class ScheduleService
         foreach (string cg in essential)
         {
             foreach (int idx in Enumerable.Range(0, dupes.Count)
-                .OrderByDescending(idx => scores.GetValueOrDefault((idx, cg), -100f))
+                .Where(idx => scores.ContainsKey((idx, cg)))
+                .OrderByDescending(idx => scores[(idx, cg)])
                 .ThenBy(idx => idx)
                 .Take(minSpecialists))
             {
-                if (scores.GetValueOrDefault((idx, cg), -100f) >= 0f)
-                {
-                    SetChorePriority(dupes[idx], cg, 5);
-                }
+                SetChorePriority(dupes[idx], cg, 5);
             }
         }
 
         return dupes.Count;
     }
 
+    public static bool SetScheduleAlarm(KObj schedule, bool enabled)
+    {
+        if (schedule.Find("alarmActivated") is not KBool alarm)
+            throw new InvalidOperationException("This schedule has no editable alarm flag.");
+        if (alarm.Value == enabled) return false;
+        alarm.Value = enabled;
+        return true;
+    }
+
+    public static int SetAllScheduleAlarms(ColonySave save, bool enabled)
+    {
+        int changed = 0;
+        foreach (var schedule in GetSchedules(save))
+            if (schedule.AlarmEnabled.HasValue && SetScheduleAlarm(schedule.RawSchedule, enabled)) changed++;
+        return changed;
+    }
+
+    private static string BlockName(string id) => id switch
+    {
+        "Hygene" => "Bathtime",
+        "Recreation" => "Downtime",
+        "Sleep" => "Bedtime",
+        "Worktime" => "Work",
+        _ => throw new ArgumentException($"Unknown schedule group '{id}'.", nameof(id)),
+    };
+
     public static void SetScheduleBlock(KObj schedule, int hour, string groupId)
     {
         if (hour < 0 || schedule.Find("blocks") is not KSequence blockSeq || hour >= blockSeq.Items.Count) return;
         if (blockSeq.Items[hour] is not KObj block) return;
 
-        string normalized = groupId switch
-        {
-            "Hygene" => "Hygene",
-            "Recreation" => "Recreation",
-            "Sleep" => "Sleep",
-            _ => "Worktime",
-        };
-        string blockName = normalized switch
-        {
-            "Hygene" => "Bathtime",
-            "Recreation" => "Downtime",
-            "Sleep" => "Bedtime",
-            _ => "Work",
-        };
-
-        if (block.Find("GroupId") is KText g) g.Value = normalized;
+        string blockName = BlockName(groupId);
+        if (block.Find("GroupId") is KText g) g.Value = groupId;
         if (block.Find("name") is KText n) n.Value = blockName;
     }
 
@@ -278,7 +250,7 @@ public static class ScheduleService
                     "assigned" => new KSequence { Kind = SerializationKind.List, ItemType = (m.Value as KSequence)?.ItemType },
                     "tones" => new KPod { Collection = SerializationKind.Array, Element = SerializationKind.Int32, Count = toneCount, Raw = tones.ToArray() },
                     "isDefaultForBionics" => new KBool { Value = false },
-                    "alarmActivated" => new KBool { Value = true },
+                    "alarmActivated" => new KBool { Value = false },
                     _ => m.Value,
                 };
             }
@@ -394,8 +366,26 @@ public static class ScheduleService
         return result;
     }
 
-    public static int StaggerSchedules(ColonySave save, int shiftCount, bool marathonMode = false)
+    public static int StaggerSchedules(ColonySave save, int shiftCount, bool marathonMode = false) =>
+        StaggerSchedules(save, shiftCount, marathonMode ? ShiftPattern.Marathon : ShiftPattern.Standard);
+
+    // Each pattern is cyclic. Sleep spanning midnight is one continuous rest.
+    public static string ShiftBlock(ShiftPattern pattern, int hour)
     {
+        if (hour is < 0 or >= 24) throw new ArgumentOutOfRangeException(nameof(hour));
+        return pattern switch
+        {
+            ShiftPattern.Standard => hour switch { 0 => "Hygene", <= 18 => "Worktime", <= 20 => "Recreation", _ => "Sleep" },
+            ShiftPattern.Marathon => hour switch { 0 => "Hygene", <= 20 => "Worktime", 21 => "Recreation", _ => "Sleep" },
+            ShiftPattern.SleepThenBreak => hour switch { 23 or 0 => "Sleep", 1 or 2 => "Recreation", _ => "Worktime" },
+            _ => throw new ArgumentOutOfRangeException(nameof(pattern))
+        };
+    }
+
+    public static int StaggerSchedules(ColonySave save, int shiftCount, ShiftPattern pattern)
+    {
+        if (!Enum.IsDefined(pattern)) throw new ArgumentOutOfRangeException(nameof(pattern));
+        if (shiftCount is < 1 or > 24) throw new ArgumentOutOfRangeException(nameof(shiftCount));
         KObj? sm = SaveContext.GetSaveGameComponent(save, "ScheduleManager");
         if (sm?.Find("schedules") is not KSequence schedules || schedules.Items.Count == 0) return 0;
 
@@ -404,7 +394,6 @@ public static class ScheduleService
         var bionicDupes = allDupes.Where(d => SaveContext.GetInstanceId(d) > 0 && SaveContext.IsBionic(save, d)).ToList();
         if (organicDupes.Count == 0 && bionicDupes.Count == 0) return 0;
 
-        shiftCount = Math.Clamp(shiftCount, 1, 24);
         KObj? templateSchedule = schedules.Items.OfType<KObj>()
             .FirstOrDefault(s => (s.Find("isDefaultForBionics") as KBool)?.Value != true)
             ?? schedules.Items.OfType<KObj>().FirstOrDefault();
@@ -416,21 +405,6 @@ public static class ScheduleService
 
         schedules.Items.Clear();
 
-        static (string BlockName, string GroupId) BlockAtBaseHour(int baseHour, bool marathon)
-        {
-            if (baseHour == 0) return ("Bathtime", "Hygene");
-            if (marathon)
-            {
-                if (baseHour <= 20) return ("Work", "Worktime");
-                if (baseHour == 21) return ("Downtime", "Recreation");
-                return ("Bedtime", "Sleep");
-            }
-
-            if (baseHour <= 18) return ("Work", "Worktime");
-            if (baseHour <= 20) return ("Downtime", "Recreation");
-            return ("Bedtime", "Sleep");
-        }
-
         KSequence? templateBlocks = templateSchedule.Find("blocks") as KSequence;
         KSequence? templateAssigned = templateSchedule.Find("assigned") as KSequence;
 
@@ -438,9 +412,8 @@ public static class ScheduleService
         for (int s = 0; s < shiftCount; s++)
         {
             int offsetHours = (int)Math.Round(s * 24.0 / shiftCount) % 24;
-            string shiftLabel = marathonMode
-                ? $"Marathon Shift {s + 1} ({offsetHours:D2}:00)"
-                : $"Staggered Shift {s + 1} ({offsetHours:D2}:00)";
+            string prefix = pattern == ShiftPattern.Marathon ? "Marathon" : "Staggered";
+            string shiftLabel = $"{prefix} Shift {s + 1} ({offsetHours:D2}:00)";
 
             var blockSeq = new KSequence
             {
@@ -451,7 +424,8 @@ public static class ScheduleService
             for (int h = 0; h < 24; h++)
             {
                 int baseHour = (h - offsetHours + 24) % 24;
-                (string bName, string gId) = BlockAtBaseHour(baseHour, marathonMode);
+                string gId = ShiftBlock(pattern, baseHour);
+                string bName = BlockName(gId);
                 var blockObj = new KObj { TypeName = "ScheduleBlock" };
                 blockObj.Members.Add(new KMember { Name = "name", Value = new KText { Value = bName } });
                 blockObj.Members.Add(new KMember { Name = "GroupId", Value = new KText { Value = gId } });
@@ -468,7 +442,7 @@ public static class ScheduleService
             schedObj.Members.Add(new KMember { Name = "blocks", Value = blockSeq });
             schedObj.Members.Add(new KMember { Name = "assigned", Value = assignedSeq });
             schedObj.Members.Add(new KMember { Name = "name", Value = new KText { Value = shiftLabel } });
-            schedObj.Members.Add(new KMember { Name = "alarmActivated", Value = new KBool { Value = true } });
+            schedObj.Members.Add(new KMember { Name = "alarmActivated", Value = new KBool { Value = false } });
             schedObj.Members.Add(new KMember
             {
                 Name = "tones",
@@ -524,7 +498,7 @@ public static class ScheduleService
         {
             for (int h = startHour; h <= endHourInclusive; h++)
             {
-                if (BlockAtBaseHour((h - offsetHours + 24) % 24, marathonMode).GroupId != "Worktime") return false;
+                if (ShiftBlock(pattern, (h - offsetHours + 24) % 24) != "Worktime") return false;
             }
 
             return true;

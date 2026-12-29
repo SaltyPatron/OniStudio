@@ -149,12 +149,15 @@ public sealed partial class GameCatalog
     /// <c>RequiredDlcIds</c>, <c>ForbiddenDlcIds</c>, <c>SkillGroup</c>, <c>Hat</c>, <c>Tier</c>, <c>Deprecated</c>),
     /// <see cref="ClothingInfo"/> records, and prefab-to-KAnim sprite mappings straight from <c>Assembly-CSharp.dll</c> IL.
     /// </summary>
-    private static (List<SkillInfo> Skills, List<ClothingInfo> Clothing, Dictionary<string, string> PrefabAnims, List<GeyserTypeSpec> GeyserSpecs, List<string> BionicBoosters) ReadStructuredMetadata(
+    private static (List<SkillInfo> Skills, List<ClothingInfo> Clothing, Dictionary<string, string> PrefabAnims,
+        List<GeyserTypeSpec> GeyserSpecs, List<string> BionicBoosters, List<ChoreInfo> Chores) ReadStructuredMetadata(
         string install,
         Dictionary<string, string> labels,
         Dictionary<string, string> fullStrings)
     {
         var skills = new List<SkillInfo>();
+        var grants = new List<(string Trait, string Skill)>();
+        var chores = new ChoreMetadata();
         var clothing = new List<ClothingInfo>();
         var prefabAnims = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var geyserSpecs = new List<GeyserTypeSpec>();
@@ -170,7 +173,7 @@ public sealed partial class GameCatalog
             string asmPath = Path.Combine(install, "OxygenNotIncluded_Data", "Managed", "Assembly-CSharp.dll");
             if (!File.Exists(asmPath))
             {
-                return (skills, clothing, prefabAnims, geyserSpecs, bionicBoosters);
+                throw new FileNotFoundException("Cannot read ONI definitions.", asmPath);
             }
 
             using var stream = File.OpenRead(asmPath);
@@ -194,7 +197,35 @@ public sealed partial class GameCatalog
 
                 if (meta.FullName == "Database.Skills")
                 {
-                    ExtractSkills(reader, pe, td, staticValues, skills);
+                    var expansion = new List<SkillInfo>();
+                    var vanilla = new List<SkillInfo>();
+                    ExtractSkills(reader, pe, td, staticValues, expansion, true, labels);
+                    ExtractSkills(reader, pe, td, staticValues, vanilla, false, labels);
+                    skills.AddRange(MergeSkillBranches(expansion, vanilla));
+                }
+                else if (meta.FullName is "Database.ChoreGroups" or "Database.SkillGroups")
+                {
+                    foreach (var mh in td.GetMethods())
+                    {
+                        var method = reader.GetMethodDefinition(mh);
+                        if (reader.GetString(method.Name) != ".ctor") continue;
+                        var body = pe.GetMethodBody(method.RelativeVirtualAddress);
+                        var ops = DecodeRichIL(reader, body.GetILReader(), staticValues);
+                        if (meta.FullName == "Database.ChoreGroups") chores.ReadGroups(ops);
+                        else chores.ReadInterests(ops);
+                    }
+                }
+                else if (meta.FullName == "TUNING.TRAITS")
+                {
+                    foreach (var mh in td.GetMethods())
+                    {
+                        var method = reader.GetMethodDefinition(mh);
+                        if (reader.GetString(method.Name) != ".cctor") continue;
+                        var body = pe.GetMethodBody(method.RelativeVirtualAddress);
+                        var ops = DecodeRichIL(reader, body.GetILReader(), staticValues);
+                        grants.AddRange(ReadTraitTargets(ops, "CreateSkillGrantingTrait"));
+                        chores.ReadRestrictions(ops);
+                    }
                 }
                 else if (meta.FullName == "Database.ClothingItems")
                 {
@@ -214,16 +245,44 @@ public sealed partial class GameCatalog
                 }
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            throw new InvalidDataException("Could not read installed ONI metadata.", ex);
         }
 
+        var bySkill = grants.ToLookup(g => g.Skill, g => g.Trait, StringComparer.Ordinal);
         return (
-            skills.DistinctBy(s => s.Id, StringComparer.Ordinal).OrderBy(s => s.SkillGroup, StringComparer.Ordinal).ThenBy(s => s.Tier).ThenBy(s => s.Id, StringComparer.Ordinal).ToList(),
+            skills.DistinctBy(s => s.Id, StringComparer.Ordinal).Select(s => s with { GrantingTraits = [.. bySkill[s.Id].Distinct()] })
+                .OrderBy(s => s.SkillGroup, StringComparer.Ordinal).ThenBy(s => s.Tier).ThenBy(s => s.Id, StringComparer.Ordinal).ToList(),
             clothing.DistinctBy(c => c.Id, StringComparer.Ordinal).OrderBy(c => c.Category, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal).ToList(),
             prefabAnims,
             geyserSpecs.DistinctBy(g => g.Id, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Id, StringComparer.OrdinalIgnoreCase).ToList(),
-            bionicBoosters.Distinct(StringComparer.Ordinal).OrderBy(b => b, StringComparer.OrdinalIgnoreCase).ToList());
+            bionicBoosters.Distinct(StringComparer.Ordinal).OrderBy(b => b, StringComparer.OrdinalIgnoreCase).ToList(),
+            chores.Finish(fullStrings));
+    }
+
+    // TraitUtil factories take a literal trait ID, localized name and description,
+    // then a skill or chore ID (or an array of them). Ignore callback arguments.
+    private static IEnumerable<(string Trait, string Target)> ReadTraitTargets(List<RichOp> ops, string factory)
+    {
+        int start = 0;
+        for (int i = 0; i < ops.Count; i++)
+        {
+            if (ops[i] is not { Kind: RichKind.Call, DeclaringName: "TraitUtil" } || ops[i].MemberName != factory) continue;
+            // Only the attribute-delta overload of CreateTrait ends in a string[] of disabled chores.
+            if (factory == "CreateTrait" && (ops[i].ParamCount != 7 || ops[i - 2].Kind != RichKind.Stelem)) continue;
+            int name = ops.FindLastIndex(i, i - start + 1, op => op.MemberName == "NAME");
+            if (name <= start || ops[name - 1] is not { Kind: RichKind.PushConst, DeclaringName: null, Value: string trait })
+                throw new InvalidDataException("Unrecognized " + factory + " constructor.");
+            int from = factory == "CreateTrait" ? ops.FindLastIndex(i, i - name, op => op.Kind == RichKind.NewArr) : name;
+            if (from < name) throw new InvalidDataException("Missing chore array for " + trait);
+            var targets = ops.GetRange(from + 1, i - from - 1)
+                .Where(op => op.Kind == RichKind.PushConst && op.DeclaringName == null)
+                .Select(op => op.Value).OfType<string>().ToList();
+            if (targets.Count == 0) throw new InvalidDataException("Missing " + factory + " targets for " + trait);
+            foreach (var id in targets) yield return (trait, id);
+            start = i + 1;
+        }
     }
 
     private static void HarvestBionicBoosters(GameAssemblies assemblies, List<string> output)
@@ -360,9 +419,34 @@ public sealed partial class GameCatalog
         Harvest(assemblies.Serialization.GetType("DlcManager"));
         Harvest(assemblies.Game.GetType("MinionConfig"));
         Harvest(assemblies.Game.GetType("BionicMinionConfig"));
+        foreach (var type in assemblies.Require("TUNING.EQUIPMENT").GetNestedTypes()) Harvest(type);
         Harvest(assemblies.Game.GetType("GameTags"));
         Harvest(assemblies.Game.GetType("GameTags+Minions+Models"));
         return map;
+    }
+
+    // ONI constructs different resources, prerequisites and deprecation flags
+    // in the two IsExpansion1Active paths. Keep both until the save is known.
+    private static IEnumerable<SkillInfo> MergeSkillBranches(List<SkillInfo> expansion, List<SkillInfo> vanilla)
+    {
+        const string dlc = "EXPANSION1_ID";
+        var expanded = expansion.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        var basic = vanilla.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        foreach (string id in expanded.Keys.Union(basic.Keys, StringComparer.Ordinal))
+        {
+            bool haveExpanded = expanded.TryGetValue(id, out var a);
+            bool haveBasic = basic.TryGetValue(id, out var b);
+            if (!haveExpanded || a.Deprecated && haveBasic && !b.Deprecated)
+                yield return b with { ForbiddenDlcIds = [.. b.ForbiddenDlcIds.Append(dlc).Distinct()] };
+            else if (!haveBasic || b.Deprecated && !a.Deprecated)
+                yield return a with { RequiredDlcIds = [.. a.RequiredDlcIds.Append(dlc).Distinct()] };
+            else
+                yield return a with
+                {
+                    RequiredDlcIds = [.. a.RequiredDlcIds.Intersect(b.RequiredDlcIds)],
+                    BaseGamePriorSkills = a.PriorSkills.SequenceEqual(b.PriorSkills) ? null : b.PriorSkills
+                };
+        }
     }
 
     private static void ExtractSkills(
@@ -370,7 +454,7 @@ public sealed partial class GameCatalog
         PEReader pe,
         TypeDefinition skillsType,
         Dictionary<string, object?> staticValues,
-        List<SkillInfo> output)
+        List<SkillInfo> output, bool expansion, Dictionary<string, string> labels)
     {
         foreach (MethodDefinitionHandle mh in skillsType.GetMethods())
         {
@@ -381,12 +465,11 @@ public sealed partial class GameCatalog
             }
 
             MethodBodyBlock body = pe.GetMethodBody(md.RelativeVirtualAddress);
-            List<RichOp> ops = DecodeRichIL(reader, body.GetILReader(), staticValues);
+            List<RichOp> ops = DecodeRichIL(reader, body.GetILReader(), staticValues, expansion);
 
             var stack = new Stack<object?>();
             var deprecatedIds = new HashSet<string>(StringComparer.Ordinal);
-            var byField = new Dictionary<string, string>(StringComparer.Ordinal);
-            SkillInfo? lastSkill = null;
+            var byField = new Dictionary<string, SkillInfo>(StringComparer.Ordinal);
 
             for (int i = 0; i < ops.Count; i++)
             {
@@ -394,7 +477,7 @@ public sealed partial class GameCatalog
                 switch (op.Kind)
                 {
                     case RichKind.PushConst:
-                        stack.Push(op.Value);
+                        stack.Push(op.MemberName == "NAME" ? op.DeclaringName : op.Value);
                         break;
                     case RichKind.PushNull:
                         stack.Push(null);
@@ -427,7 +510,15 @@ public sealed partial class GameCatalog
                         {
                             object? target = stack.Count > 0 ? stack.Pop() : null;
                             // Capture SkillGroups.<GroupName>.Id
-                            if (op.MemberName == "Id" && target is string groupName)
+                            if (op.DeclaringName == "Skills" && op.MemberName != null && byField.TryGetValue(op.MemberName, out var referenced))
+                            {
+                                stack.Push(referenced);
+                            }
+                            else if (op.MemberName == "Id" && target is SkillInfo prior)
+                            {
+                                stack.Push(prior.Id);
+                            }
+                            else if (op.MemberName == "Id" && target is string groupName)
                             {
                                 stack.Push(groupName);
                             }
@@ -456,14 +547,11 @@ public sealed partial class GameCatalog
                                 {
                                     deprecatedIds.Add(sk.Id);
                                 }
-                                else if (lastSkill.HasValue)
-                                {
-                                    deprecatedIds.Add(lastSkill.Value.Id);
-                                }
+                                else throw new InvalidDataException("Unable to resolve a deprecated skill field.");
                             }
                             else if (val is SkillInfo storedSkill && !string.IsNullOrEmpty(op.MemberName))
                             {
-                                byField[op.MemberName] = storedSkill.Id;
+                                byField[op.MemberName] = storedSkill;
                             }
 
                             break;
@@ -478,23 +566,35 @@ public sealed partial class GameCatalog
 
                             object? receiver = op.PopsThis && stack.Count > 0 ? stack.Pop() : null;
 
-                            if (op.IsNewObj && op.DeclaringName == "Skill")
+                            if (op.DeclaringName == "DlcManager" && op.MemberName == "IsExpansion1Active")
+                                stack.Push(expansion ? 1 : 0);
+                            else if (op.IsNewObj && op.DeclaringName == "List`1")
+                                stack.Push(new List<string>());
+                            else if (op.MemberName == "Add" && receiver is List<string> values && args.Length == 1)
+                            {
+                                if (args[0] is string value) values.Add(value);
+                            }
+                            else if (op.MemberName == "get_Id" && receiver is SkillInfo prior)
+                                stack.Push(prior.Id);
+                            else if (op.IsNewObj && op.DeclaringName == "Skill")
                             {
                                 SkillInfo? parsed = ParseSkillCtor(args);
                                 if (parsed != null)
                                 {
+                                    // The constructor references the localized role field.
+                                    // The role's string key often differs from the skill ID.
+                                    if (args[1] is string role && labels.TryGetValue(role, out var label))
+                                        labels.TryAdd(parsed.Value.Id, label);
                                     output.Add(parsed.Value);
-                                    lastSkill = parsed.Value;
                                     stack.Push(parsed.Value);
                                 }
                                 else
                                 {
-                                    stack.Push(null);
+                                    throw new InvalidDataException("Cannot resolve an installed skill constructor.");
                                 }
                             }
                             else if (op.MemberName == "AddSkill" && args.Length >= 1 && args[0] is SkillInfo added)
                             {
-                                lastSkill = added;
                                 if (op.ReturnsValue) stack.Push(added);
                             }
                             else if (op.MemberName is "ToString" or "get_Name" && receiver != null)
@@ -555,7 +655,8 @@ public sealed partial class GameCatalog
             string model = NormalizeModel(args[9], skillGroup);
             string[] req = ToStringArray(args[10]);
             string[] forbid = ToStringArray(args[11]);
-            return new SkillInfo(id, skillGroup, hat, tier, model, req, forbid, Deprecated: false);
+            return new SkillInfo(id, skillGroup, hat, tier, model, req, forbid, Deprecated: false)
+                { PriorSkills = args[8] is List<string> prior ? [.. prior] : [] };
         }
         else
         {
@@ -565,7 +666,8 @@ public sealed partial class GameCatalog
             string skillGroup = args[7] as string ?? "";
             string model = NormalizeModel(args[10], skillGroup);
             string[] req = string.IsNullOrEmpty(dlcId) ? [] : [dlcId];
-            return new SkillInfo(id, skillGroup, hat, tier, model, req, [], Deprecated: false);
+            return new SkillInfo(id, skillGroup, hat, tier, model, req, [], Deprecated: false)
+                { PriorSkills = args[9] is List<string> prior ? [.. prior] : [] };
         }
     }
 
@@ -888,7 +990,7 @@ public sealed partial class GameCatalog
         int PopCount = 0,
         int PushCount = 0);
 
-    private static List<RichOp> DecodeRichIL(MetadataReader reader, BlobReader il, Dictionary<string, object?> staticValues)
+    private static List<RichOp> DecodeRichIL(MetadataReader reader, BlobReader il, Dictionary<string, object?> staticValues, bool? expansion = null)
     {
         var list = new List<RichOp>();
         while (il.RemainingBytes > 0)
@@ -929,6 +1031,22 @@ public sealed partial class GameCatalog
 
             switch (op)
             {
+                // A conditional expression creates one argument. Follow one arm of the
+                // perk-list expression to its join instead of pushing both lists.
+                case 0x2C or 0x2D or 0x39 or 0x3A when expansion.HasValue &&
+                    list.LastOrDefault() is { DeclaringName: "DlcManager", MemberName: "IsExpansion1Active" }:
+                    int jump = op is 0x2C or 0x2D ? il.ReadSByte() : il.ReadInt32();
+                    list.Add(new RichOp(RichKind.Pop));
+                    if (expansion.Value == (op is 0x2D or 0x3A))
+                    {
+                        if (jump < 0 || jump > il.RemainingBytes) throw new InvalidDataException("Invalid skill branch.");
+                        il.Offset += jump;
+                    }
+                    break;
+                case 0x2B or 0x38 when expansion.HasValue:
+                    int displacement = op == 0x2B ? il.ReadSByte() : il.ReadInt32();
+                    if (displacement > 0 && displacement <= il.RemainingBytes) il.Offset += displacement;
+                    break;
                 case 0x14: // ldnull
                     list.Add(new RichOp(RichKind.PushNull));
                     break;
@@ -973,11 +1091,11 @@ public sealed partial class GameCatalog
                         {
                             if (staticValues.TryGetValue($"{decl}.{name}", out object? val) || staticValues.TryGetValue($"{Short(decl)}.{name}", out val))
                             {
-                                list.Add(new RichOp(RichKind.PushConst, Value: val));
+                                list.Add(new RichOp(RichKind.PushConst, Value: val, DeclaringName: Short(decl), MemberName: name));
                             }
                             else
                             {
-                                list.Add(new RichOp(RichKind.PushConst, Value: name));
+                                list.Add(new RichOp(RichKind.PushConst, Value: name, DeclaringName: Short(decl), MemberName: name));
                             }
                         }
                         else
@@ -995,12 +1113,12 @@ public sealed partial class GameCatalog
                         break;
                     }
                 case 0x80: // stsfld
-                    il.ReadInt32();
-                    list.Add(new RichOp(RichKind.Pop));
+                    var field = ResolveFieldName(reader, il.ReadInt32());
+                    list.Add(new RichOp(RichKind.Pop, DeclaringName: Short(field.Item1), MemberName: field.Item2));
                     break;
                 case 0x8D: // newarr
-                    il.ReadInt32();
-                    list.Add(new RichOp(RichKind.NewArr));
+                    var arrayType = ParentName(reader, MetadataTokens.EntityHandle(il.ReadInt32()));
+                    list.Add(new RichOp(RichKind.NewArr, DeclaringName: arrayType));
                     break;
                 case 0xA2: // stelem.ref
                     list.Add(new RichOp(RichKind.Stelem));
@@ -1039,7 +1157,7 @@ public sealed partial class GameCatalog
 
                         int pop = GetOpPop(op);
                         int push = GetOpPush(op);
-                        list.Add(new RichOp(RichKind.Other, PopCount: Math.Max(0, pop), PushCount: Math.Max(0, push)));
+                        list.Add(new RichOp(RichKind.Other, Value: op, PopCount: Math.Max(0, pop), PushCount: Math.Max(0, push)));
                         break;
                     }
             }
@@ -1096,6 +1214,13 @@ public sealed partial class GameCatalog
             {
                 MemberReference mr = reader.GetMemberReference((MemberReferenceHandle)handle);
                 decl = ParentName(reader, mr.Parent);
+                if (mr.Parent.Kind == HandleKind.TypeSpecification)
+                {
+                    var spec = reader.GetBlobReader(reader.GetTypeSpecification((TypeSpecificationHandle)mr.Parent).Signature);
+                    if (spec.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance &&
+                        spec.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle)
+                        decl = ParentName(reader, spec.ReadTypeHandle());
+                }
                 name = reader.GetString(mr.Name);
                 sigHandle = mr.Signature;
             }

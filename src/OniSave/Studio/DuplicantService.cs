@@ -63,7 +63,7 @@ public sealed class DuplicantVitalRow
 /// Supports both organic (<c>Minion</c>) and bionic (<c>BionicMinion</c>) duplicants and validates skills, traits,
 /// effects, and personalities against the save's active DLCs to prevent <c>OnSpawn()</c> crashes.
 /// </summary>
-public static class DuplicantService
+public static partial class DuplicantService
 {
     private static readonly byte[] MasterTargetMarker =
     [
@@ -232,31 +232,31 @@ public static class DuplicantService
             {
                 guidText.Value = FormatAccessory("leg_skin", spec.LegSkin);
             }
-            else if (g.StartsWith("Root.Accessories.neck", StringComparison.Ordinal) && spec.Neck > 0)
+            else if (g.StartsWith("Root.Accessories.neck", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("neck", spec.Neck);
             }
-            else if (g.StartsWith("Root.Accessories.belt", StringComparison.Ordinal) && spec.Belt > 0)
+            else if (g.StartsWith("Root.Accessories.belt", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("belt", spec.Belt);
             }
-            else if (g.StartsWith("Root.Accessories.cuff", StringComparison.Ordinal) && spec.Cuff > 0)
+            else if (g.StartsWith("Root.Accessories.cuff", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("cuff", spec.Cuff);
             }
-            else if (g.StartsWith("Root.Accessories.foot", StringComparison.Ordinal) && spec.Foot > 0)
+            else if (g.StartsWith("Root.Accessories.foot", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("foot", spec.Foot);
             }
-            else if (g.StartsWith("Root.Accessories.hand_paint", StringComparison.Ordinal) && spec.Hand > 0)
+            else if (g.StartsWith("Root.Accessories.hand_paint", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("hand_paint", spec.Hand);
             }
-            else if (g.StartsWith("Root.Accessories.pelvis", StringComparison.Ordinal) && spec.Pelvis > 0)
+            else if (g.StartsWith("Root.Accessories.pelvis", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("pelvis", spec.Pelvis);
             }
-            else if (g.StartsWith("Root.Accessories.leg", StringComparison.Ordinal) && !g.StartsWith("Root.Accessories.leg_skin", StringComparison.Ordinal) && spec.Leg > 0)
+            else if (g.StartsWith("Root.Accessories.leg", StringComparison.Ordinal) && !g.StartsWith("Root.Accessories.leg_skin", StringComparison.Ordinal))
             {
                 guidText.Value = FormatAccessory("leg", spec.Leg);
             }
@@ -344,139 +344,6 @@ public static class DuplicantService
                 guidText.Value = FormatAccessory(slotPrefix, index);
             }
         }
-    }
-
-    public static string GetOutfitItem(GameObjectRecord dupe, string category, GameCatalog catalog)
-    {
-        if (SaveContext.FindComponent(dupe, "WearableAccessorizer")?.Find("customOutfitItems") is not KMap custom)
-        {
-            return "";
-        }
-
-        foreach (KPair entry in custom.Entries)
-        {
-            if (entry.Value is not KSequence list) continue;
-            foreach (KObj resRef in list.Items.OfType<KObj>())
-            {
-                if (resRef.Find("guid") is KObj guidObj && guidObj.Find("Guid") is KText guidText && !string.IsNullOrEmpty(guidText.Value))
-                {
-                    if (MatchesClothingCategory(guidText.Value, category, catalog))
-                    {
-                        return guidText.Value;
-                    }
-                }
-            }
-        }
-
-        return "";
-    }
-
-    public static void SetOutfitItem(ColonySave save, GameObjectRecord dupe, string category, string clothingId, GameCatalog catalog)
-    {
-        if (string.IsNullOrWhiteSpace(clothingId)) return;
-        if (SaveContext.FindComponent(dupe, "WearableAccessorizer") is not KObj wacc) return;
-
-        // 1. Update customOutfitItems (persisted outfit slot)
-        if (wacc.Find("customOutfitItems") is KMap custom)
-        {
-            bool updated = false;
-            KSequence? clothingList = null;
-
-            foreach (KPair entry in custom.Entries)
-            {
-                if (entry.Value is not KSequence list) continue;
-                bool isClothingEntry = entry.Key is KEnum ke && ke.Value == 0
-                    || entry.Key is KText kt && string.Equals(kt.Value, "Clothing", StringComparison.OrdinalIgnoreCase);
-                if (isClothingEntry || clothingList == null)
-                {
-                    clothingList = list;
-                }
-
-                foreach (KObj resRef in list.Items.OfType<KObj>())
-                {
-                    if (resRef.Find("guid") is KObj guidObj && guidObj.Find("Guid") is KText guidText && !string.IsNullOrEmpty(guidText.Value))
-                    {
-                        if (MatchesClothingCategory(guidText.Value, category, catalog))
-                        {
-                            guidText.Value = clothingId;
-                            updated = true;
-                        }
-                    }
-                }
-            }
-
-            if (!updated && clothingList?.ItemType != null
-                && ValueBlank.TryCreate(clothingList.ItemType, save.Templates, out KValue blank)
-                && blank is KObj newRef
-                && newRef.Find("guid") is KObj newGuidObj
-                && newGuidObj.Find("Guid") is KText newGuidText)
-            {
-                newGuidText.Value = clothingId;
-                clothingList.Items.Add(newRef);
-            }
-        }
-
-        // 2. Sync active wearables animNames with the real animFile from BlueprintProvider
-        if (catalog.TryGetClothing(clothingId, out GameCatalog.ClothingInfo info) && wacc.Find("wearables") is KMap wearables)
-        {
-            string animPrefix = category switch
-            {
-                "DupeTops" => "top_",
-                "DupeBottoms" => "pants_",
-                "DupeGloves" => "gloves_",
-                "DupeShoes" => "shoes_",
-                _ => "",
-            };
-            if (animPrefix.Length == 0) return;
-
-            foreach (KPair entry in wearables.Entries)
-            {
-                if (entry.Value is not KObj wearable || wearable.Find("animNames") is not KSequence anims) continue;
-
-                // Only touch clothing wearables (entries that already carry dupe clothing anims or CustomClothing key)
-                bool isClothingWearable = anims.Items.OfType<KText>().Any(t =>
-                    t.Value != null && (t.Value.StartsWith("top_", StringComparison.OrdinalIgnoreCase)
-                        || t.Value.StartsWith("pants_", StringComparison.OrdinalIgnoreCase)
-                        || t.Value.StartsWith("gloves_", StringComparison.OrdinalIgnoreCase)
-                        || t.Value.StartsWith("shoes_", StringComparison.OrdinalIgnoreCase)));
-                if (!isClothingWearable && entry.Key is KEnum wearKey && wearKey.Value != 6 && wearKey.Value != 0)
-                {
-                    continue;
-                }
-
-                bool replaced = false;
-                foreach (KText t in anims.Items.OfType<KText>())
-                {
-                    if (t.Value != null && t.Value.StartsWith(animPrefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        t.Value = info.AnimFile;
-                        replaced = true;
-                    }
-                }
-
-                if (!replaced)
-                {
-                    anims.Items.Add(new KText { Value = info.AnimFile });
-                }
-            }
-        }
-    }
-
-    private static bool MatchesClothingCategory(string clothingId, string category, GameCatalog catalog)
-    {
-        if (catalog.TryGetClothing(clothingId, out GameCatalog.ClothingInfo info))
-        {
-            return info.Category.Equals(category, StringComparison.OrdinalIgnoreCase);
-        }
-
-        return category switch
-        {
-            "DupeTops" => clothingId.Contains("Top", StringComparison.OrdinalIgnoreCase),
-            "DupeBottoms" => clothingId.Contains("Bottom", StringComparison.OrdinalIgnoreCase) || clothingId.Contains("Pants", StringComparison.OrdinalIgnoreCase) || clothingId.Contains("Skirt", StringComparison.OrdinalIgnoreCase),
-            "DupeGloves" => clothingId.Contains("Gloves", StringComparison.OrdinalIgnoreCase),
-            "DupeShoes" => clothingId.Contains("Shoes", StringComparison.OrdinalIgnoreCase) || clothingId.Contains("Socks", StringComparison.OrdinalIgnoreCase),
-            _ => false,
-        };
     }
 
     public static List<(int SlotIndex, string BoosterId)> GetBionicBoosterSlots(ColonySave save, GameObjectRecord dupe)
@@ -644,76 +511,6 @@ public static class DuplicantService
         return result;
     }
 
-    public static void SetSkillMastered(GameObjectRecord dupe, string skillId, bool mastered)
-    {
-        KObj? resume = SaveContext.FindComponent(dupe, "MinionResume");
-        if (resume == null) return;
-
-        if (resume.Find("MasteryBySkillID") is KMap map)
-        {
-            KPair? existing = map.Entries.FirstOrDefault(p => p.Key is KText k && k.Value == skillId);
-            if (mastered)
-            {
-                if (existing != null && existing.Value is KBool b)
-                {
-                    b.Value = true;
-                }
-                else if (existing == null)
-                {
-                    map.Entries.Add(new KPair
-                    {
-                        Key = new KText { Value = skillId },
-                        Value = new KBool { Value = true },
-                    });
-                }
-            }
-            else if (existing != null)
-            {
-                map.Entries.Remove(existing);
-            }
-        }
-
-        if (resume.Find("GrantedSkillIDs") is KSequence granted)
-        {
-            bool hasGranted = granted.Items.OfType<KText>().Any(t => t.Value == skillId);
-            if (mastered && !hasGranted)
-            {
-                granted.Items.Add(new KText { Value = skillId });
-            }
-            else if (!mastered && hasGranted)
-            {
-                granted.Items.RemoveAll(item => item is KText t && t.Value == skillId);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Grants ONLY the non-deprecated skills valid for this Duplicant's actual model (<c>Minion</c> vs <c>BionicMinion</c>)
-    /// and the save's active DLCs — and strips any invalid/incompatible skills that would crash <c>MinionResume.OnSpawn()</c>.
-    /// </summary>
-    public static int MasterAllValidSkills(ColonySave save, GameObjectRecord dupe, GameCatalog catalog)
-    {
-        string model = SaveContext.GetDuplicantModel(save, dupe);
-        HashSet<string> activeDlcs = SaveContext.GetActiveDlcIds(save);
-        IReadOnlyList<GameCatalog.SkillInfo> validSkills = catalog.GetSkillsFor(model, activeDlcs);
-        var validIds = new HashSet<string>(validSkills.Select(s => s.Id), StringComparer.Ordinal);
-
-        // Strip any previously saved incompatible/deprecated skills first
-        StripIncompatibleSkills(save, dupe, catalog);
-
-        foreach (string skillId in validIds)
-        {
-            SetSkillMastered(dupe, skillId, true);
-        }
-
-        if (GetExperience(dupe) < 500000f)
-        {
-            SetExperience(dupe, 500000f);
-        }
-
-        return validIds.Count;
-    }
-
     /// <summary>
     /// Removes any skill from <c>MasteryBySkillID</c> and <c>GrantedSkillIDs</c> that is deprecated or belongs to a
     /// different Duplicant model (e.g. <c>BionicsA1..D2</c> on an organic <c>Minion</c>) or inactive DLC.
@@ -727,14 +524,17 @@ public static class DuplicantService
         string model = SaveContext.GetDuplicantModel(save, dupe);
         HashSet<string> activeDlcs = SaveContext.GetActiveDlcIds(save);
         IReadOnlyList<GameCatalog.SkillInfo> allowed = catalog.GetSkillsFor(model, activeDlcs);
+        if (catalog.SkillInfos.Count == 0 || allowed.Count == 0)
+            throw new InvalidOperationException("Cannot repair skills without a compatible catalog.");
         var allowedIds = new HashSet<string>(allowed.Select(s => s.Id), StringComparer.Ordinal);
+        bool Incompatible(string id) => catalog.TryGetSkill(id, out _) && !allowedIds.Contains(id);
         int removed = 0;
 
         if (resume.Find("MasteryBySkillID") is KMap map)
         {
             for (int i = map.Entries.Count - 1; i >= 0; i--)
             {
-                if (map.Entries[i].Key is KText key && key.Value is string id && !allowedIds.Contains(id))
+                if (map.Entries[i].Key is KText key && key.Value is string id && Incompatible(id))
                 {
                     map.Entries.RemoveAt(i);
                     removed++;
@@ -746,19 +546,19 @@ public static class DuplicantService
         {
             for (int i = granted.Items.Count - 1; i >= 0; i--)
             {
-                if (granted.Items[i] is KText t && t.Value is string id && !allowedIds.Contains(id))
+                if (granted.Items[i] is KText t && t.Value is string id && Incompatible(id))
                 {
                     granted.Items.RemoveAt(i);
                 }
             }
         }
 
-        if (resume.Find("currentRole") is KText cur && !string.IsNullOrEmpty(cur.Value) && cur.Value != "NoRole" && !allowedIds.Contains(cur.Value))
+        if (resume.Find("currentRole") is KText cur && !string.IsNullOrEmpty(cur.Value) && cur.Value != "NoRole" && Incompatible(cur.Value))
         {
             cur.Value = "NoRole";
         }
 
-        if (resume.Find("targetRole") is KText tgt && !string.IsNullOrEmpty(tgt.Value) && tgt.Value != "NoRole" && !allowedIds.Contains(tgt.Value))
+        if (resume.Find("targetRole") is KText tgt && !string.IsNullOrEmpty(tgt.Value) && tgt.Value != "NoRole" && Incompatible(tgt.Value))
         {
             tgt.Value = "NoRole";
         }
@@ -766,42 +566,23 @@ public static class DuplicantService
         return removed;
     }
 
-    public static HashSet<string> GetInterests(GameObjectRecord dupe, GameCatalog catalog)
-    {
-        var result = new HashSet<string>(StringComparer.Ordinal);
-        KObj? resume = SaveContext.FindComponent(dupe, "MinionResume");
-        if (resume?.Find("AptitudeBySkillGroup") is KMap map)
-        {
-            var byHash = catalog.SkillGroups.ToDictionary(g => ElementNames.Sdbm(g), g => g);
-            foreach (KPair pair in map.Entries)
-            {
-                if (pair.Key is KObj hs && hs.Find("hash") is KNumber num && pair.Value is KReal r && r.Value > 0)
-                {
-                    if (byHash.TryGetValue((int)num.Signed, out string? group))
-                    {
-                        result.Add(group);
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
-    public static void SetInterest(GameObjectRecord dupe, string skillGroup, float aptitude)
+    public static void SetInterest(GameObjectRecord dupe, string skillGroup, float aptitude, bool minimum = false)
     {
         KObj? resume = SaveContext.FindComponent(dupe, "MinionResume");
-        if (resume?.Find("AptitudeBySkillGroup") is not KMap map) return;
+        if (!float.IsFinite(aptitude)) throw new ArgumentOutOfRangeException(nameof(aptitude));
+        if (resume?.Find("AptitudeBySkillGroup") is not KMap map)
+            throw new SaveFormatException("MinionResume lacks the aptitude dictionary.");
 
         int targetHash = ElementNames.Sdbm(skillGroup);
         KPair? existing = map.Entries.FirstOrDefault(p => p.Key is KObj hs && hs.Find("hash") is KNumber n && (int)n.Signed == targetHash);
-        if (aptitude > 0f)
+        if (aptitude != 0f)
         {
             if (existing != null && existing.Value is KReal r)
             {
-                r.Value = aptitude;
+                r.Value = minimum ? Math.Max(aptitude, r.Value) : aptitude;
             }
-            else if (existing == null)
+            else if (existing != null) throw new SaveFormatException("Expected a numeric aptitude.");
+            else
             {
                 var hsObj = new KObj { TypeName = "HashedString" };
                 hsObj.Members.Add(new KMember
@@ -824,29 +605,12 @@ public static class DuplicantService
 
     public static void GrantAllInterests(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, float aptitude = 5f)
     {
-        bool isBionic = SaveContext.IsBionic(save, dupe);
-        foreach (string group in catalog.SkillGroups)
-        {
-            if (!isBionic && group.Equals("BionicSkills", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            SetInterest(dupe, group, aptitude);
-        }
-
-        KObj? consumer = SaveContext.FindComponent(dupe, "ChoreConsumer");
-        if (consumer?.Find("choreGroupPriorities") is KMap priorities)
-        {
-            foreach (KPair pair in priorities.Entries)
-            {
-                if (pair.Value is KObj info && info.Find("priority") is KNumber pri && (int)pri.Signed <= 0)
-                {
-                    pri.Bits = 3;
-                }
-            }
-        }
+        foreach (string group in InterestGroups(save, dupe, catalog)) SetInterest(dupe, group, aptitude);
     }
+
+    public static List<string> InterestGroups(ColonySave save, GameObjectRecord dupe, GameCatalog catalog) =>
+        catalog.GetSkillsFor(SaveContext.GetDuplicantModel(save, dupe), SaveContext.GetActiveDlcIds(save))
+            .Select(s => s.SkillGroup).Where(g => !string.IsNullOrEmpty(g)).Distinct().Order(StringComparer.Ordinal).ToList();
 
     public static void HealAndDestress(ColonySave save, GameObjectRecord dupe)
     {
@@ -864,14 +628,14 @@ public static class DuplicantService
                     case "ImmuneLevel":
                     case "Breath":
                     case "Stamina":
-                    case "BionicOxygenTank":
-                    case "BionicOil":
-                    case "BionicInternalBattery":
-                    case "Decor":
-                        val.Value = 100f;
+                        val.Value = Math.Max(val.Value, 100);
                         break;
+                    case "BionicOil":
+                        val.Value = Math.Max(val.Value, 200);
+                        break;
+                    // Battery charge and tank contents come from storage, not the display amount.
                     case "Calories":
-                        val.Value = 4000000f;
+                        val.Value = Math.Max(val.Value, 4000000);
                         break;
                     case "Stress":
                     case "Bladder":
@@ -904,55 +668,7 @@ public static class DuplicantService
             co2.Value = 0f;
         }
 
-        if (SaveContext.FindComponent(dupe, "Health")?.Find("State") is KEnum healthState)
-        {
-            healthState.Value = 0; // HealthState.Perfect
-        }
-
-        EnsureValidStateMachines(save, dupe);
-        if (SaveContext.FindComponent(dupe, "StateMachineController") is KObj smc && save.TryBindStateMachines(smc, out StateMachineTail smTail))
-        {
-            smTail.Entries.RemoveAll(e => e.TypeName == "PeeChoreMonitor+Instance");
-            foreach (StateMachineEntry entry in smTail.Entries)
-            {
-                switch (entry.TypeName)
-                {
-                    case "DeathMonitor+Instance": entry.State = "root.alive"; break;
-                    case "IncapacitationMonitor+Instance":
-                    case "SicknessMonitor+Instance":
-                    case "WoundMonitor+Instance": entry.State = "root.healthy"; break;
-                    case "SuffocationMonitor+Instance": entry.State = "root.satisfied.normal"; break;
-                    case "StaminaMonitor+Instance":
-                    case "CalorieMonitor+Instance":
-                    case "StressMonitor+Instance": entry.State = "root.satisfied"; break;
-                    case "ExternalTemperatureMonitor+Instance": entry.State = "root.alive.comfortable"; break;
-                    case "ScaldingMonitor+Instance": entry.State = "root.idle"; break;
-                    case "ColdImmunityMonitor+Instance":
-                    case "HeatImmunityMonitor+Instance": entry.State = "root.idle.feelingFine"; break;
-                    case "SafeCellMonitor+Instance":
-                    case "SlipperyMonitor+Instance": entry.State = "root.safe"; break;
-                }
-            }
-
-            smc.Tail = ComponentTails.WriteStateMachines(smTail, save.Templates);
-        }
-
-        if (SaveContext.FindComponent(dupe, "Klei.AI.Effects")?.Find("saveLoadEffects") is KSequence effSeq)
-        {
-            effSeq.Items.RemoveAll(item =>
-                item is KObj e && e.Find("id") is KText id && id.Value is string s &&
-                (s.Contains("Wounds", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Minus", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Sick", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Sore", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Stress", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Starv", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Pop", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Wet", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Cold", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Hot", StringComparison.OrdinalIgnoreCase)
-                 || s.Contains("Scald", StringComparison.OrdinalIgnoreCase)));
-        }
+        // State-machine paths, temporary effects and custom tags belong to their own editors.
     }
 
     public static void RemoveBadTraits(GameObjectRecord dupe, GameCatalog catalog)
@@ -960,9 +676,6 @@ public static class DuplicantService
         var badSet = new HashSet<string>(catalog.BadTraits, StringComparer.Ordinal);
         foreach (string stress in catalog.StressTraits) badSet.Add(stress);
         foreach (string bug in catalog.BionicBugTraits) badSet.Add(bug);
-        badSet.Add("Uncultured");
-        badSet.Add("Claustrophobic");
-        badSet.Add("Climacophobic");
 
         if (SaveContext.FindComponent(dupe, "Klei.AI.Traits")?.Find("TraitIds") is KSequence seq)
         {
@@ -970,277 +683,13 @@ public static class DuplicantService
         }
     }
 
-    /// <summary>
-    /// Applies immortal hazard protection using ONLY effect IDs verified against <see cref="GameCatalog.Effects"/>.
-    /// </summary>
-    public static void ApplyImmortalHazardShield(ColonySave save, GameObjectRecord dupe, GameCatalog? catalog = null)
+    public static void ApplySurvivalSettings(ColonySave save, GameObjectRecord dupe)
     {
-        catalog ??= GameCatalog.Load();
         HealAndDestress(save, dupe);
-
-        if (SaveContext.FindComponent(dupe, "Health") is KObj healthComp)
-        {
-            if (healthComp.Find("canBeIncapacitated") is KBool canIncap) canIncap.Value = false;
-            if (healthComp.Find("State") is KEnum healthState) healthState.Value = 0;
-        }
-
-        if (SaveContext.FindComponent(dupe, "KPrefabID") is KObj kpid && kpid.Find("serializedTags") is KSequence tagSeq)
-        {
-            const string breathTag = "RecoveringBreath";
-            int breathHash = ElementNames.Sdbm(breathTag);
-            bool hasBreathTag = tagSeq.Items.OfType<KObj>()
-                .Any(t => (t.Find("name") as KText)?.Value == breathTag || (t.Find("hash") as KNumber)?.Signed == breathHash);
-            var tagTypeNode = new TypeNode { Info = (byte)SerializationKind.UserDefined, Name = "Tag" };
-            if (!hasBreathTag && ValueBlank.TryCreate(tagTypeNode, save.Templates, out KValue madeTag) && madeTag is KObj tagObj)
-            {
-                if (tagObj.Find("name") is KText tagName) tagName.Value = breathTag;
-                if (tagObj.Find("hash") is KNumber tagHash) tagHash.Bits = unchecked((uint)breathHash);
-                tagSeq.Items.Add(tagObj);
-            }
-        }
-
-        KObj? mods = SaveContext.FindComponent(dupe, "MinionModifiers");
-        if (mods != null && save.TryBindModifiers(mods, out ModifierTail tail))
-        {
-            foreach (ModifierEntry amount in tail.Amounts)
-            {
-                if (amount.Body?.Find("value") is not KReal val) continue;
-
-                if (amount.Id is "HitPoints" or "Breath" or "Stamina" or "BionicOxygenTank" or "BionicOil" or "BionicInternalBattery")
-                {
-                    val.Value = 100000f;
-                }
-                else if (amount.Id == "Calories")
-                {
-                    val.Value = 40000000f;
-                }
-            }
-        }
-
-        if (SaveContext.FindComponent(dupe, "ClothingWearer") is KObj cw && cw.Find("currentClothing") is KObj cloth)
-        {
-            if (cloth.Find("name") is KText cName) cName.Value = "Super Saiyan Battle Armor";
-            if (cloth.Find("decorMod") is KNumber decor) decor.Bits = unchecked((uint)500);
-            if (cloth.Find("conductivityMod") is KReal cond) cond.Value = 100.0f;
-            if (cloth.Find("homeostasisEfficiencyMultiplier") is KReal homeo) homeo.Value = 0f;
-        }
-
-        KObj? effects = SaveContext.FindComponent(dupe, "Klei.AI.Effects");
-        if (effects?.Find("saveLoadEffects") is KSequence effSeq)
-        {
-            var effTypeNode = new TypeNode { Info = (byte)SerializationKind.UserDefined, Name = "Klei.AI.Effects+SaveLoadEffect" };
-            foreach (string buffId in new[] { "WarmTouch", "RefreshingTouch", "AnewHope" })
-            {
-                KObj? existing = effSeq.Items.OfType<KObj>()
-                    .FirstOrDefault(e => (e.Find("id") as KText)?.Value == buffId);
-                if (existing != null)
-                {
-                    if (existing.Find("timeRemaining") is KReal tr) tr.Value = 600000f;
-                }
-                else if (ValueBlank.TryCreate(effTypeNode, save.Templates, out KValue madeEff) && madeEff is KObj effObj)
-                {
-                    if (effObj.Find("id") is KText idText) idText.Value = buffId;
-                    if (effObj.Find("saved") is KBool savedBool) savedBool.Value = true;
-                    if (effObj.Find("timeRemaining") is KReal tr) tr.Value = 600000f;
-                    effSeq.Items.Add(effObj);
-                }
-            }
-        }
-
-        if (effects?.Find("saveLoadImmunities") is KSequence immSeq)
-        {
-            string[] candidateImmunities =
-            [
-                "ColdAir", "WarmAir", "LightWounds", "ModerateWounds", "SevereWounds",
-                "SoreBack", "WetFeet", "SoakingWet", "PoppedEarDrums",
-            ];
-            var typeNode = new TypeNode { Info = (byte)SerializationKind.UserDefined, Name = "Klei.AI.Effects+SaveLoadImmunities" };
-            if (ValueBlank.TryCreate(typeNode, save.Templates, out KValue sample) && sample is KObj)
-            {
-                foreach (string immId in candidateImmunities)
-                {
-                    bool exists = immSeq.Items.OfType<KObj>().Any(x => (x.Find("effectID") as KText)?.Value == immId);
-                    if (!exists && ValueBlank.TryCreate(typeNode, save.Templates, out KValue created) && created is KObj immObj)
-                    {
-                        if (immObj.Find("giverID") is KText giver) giver.Value = "SuperDuplicant";
-                        if (immObj.Find("effectID") is KText effId) effId.Value = immId;
-                        if (immObj.Find("saved") is KBool saved) saved.Value = true;
-                        immSeq.Items.Add(immObj);
-                    }
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Transforms a Duplicant into Super Saiyan Meep using real personality rows from Klei's <c>Personalities</c> CSV:
-    /// Meep's exact face/chin/mouth/eyes (<c>MEEP</c>) + Nikola's exact spiky golden hair (<c>NIKOLA</c>, <c>hair_021</c>)
-    /// + golden outfit across BOTH <c>customOutfitItems</c> and <c>wearables</c> + <c>GlowStick</c> aura (when Spaced Out is active).
-    /// </summary>
-    public static void ApplySuperSaiyanMeepAppearance(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, bool glowAura = true)
-    {
-        bool isBionic = SaveContext.IsBionic(save, dupe);
-        if (!isBionic && catalog.TryGetPersonality("MEEP", out GameCatalog.PersonalityInfo meep))
-        {
-            int nikolaHair = catalog.TryGetPersonality("NIKOLA", out GameCatalog.PersonalityInfo nikola)
-                ? nikola.Hair
-                : 21;
-
-            KObj? identity = SaveContext.FindComponent(dupe, "MinionIdentity");
-            if (identity?.Find("nameStringKey") is KText key) key.Value = meep.Id;
-            if (identity?.Find("personalityResourceId") is KObj hs && hs.Find("hash") is KNumber num)
-            {
-                num.Bits = unchecked((uint)ElementNames.Sdbm(meep.Id));
-            }
-
-            SetGender(dupe, meep.Gender);
-            ApplyAccessorySpec(dupe, meep, hairOverride: nikolaHair);
-        }
-        else if (isBionic && catalog.TryGetPersonality("NIKOLA", out GameCatalog.PersonalityInfo nikolaSpec))
-        {
-            // Keep bionic body/personality valid, graft Nikola's spiky golden hair
-            if (SaveContext.FindComponent(dupe, "Accessorizer")?.Find("accessories") is KSequence accList)
-            {
-                foreach (KObj resRef in accList.Items.OfType<KObj>())
-                {
-                    if (resRef.Find("guid") is not KObj guidObj || guidObj.Find("Guid") is not KText guidText || string.IsNullOrEmpty(guidText.Value)) continue;
-                    string g = guidText.Value;
-                    if (g.StartsWith("Root.Accessories.hair_always_", StringComparison.Ordinal))
-                        guidText.Value = FormatAccessory("hair_always", nikolaSpec.Hair);
-                    else if (g.StartsWith("Root.Accessories.hair_", StringComparison.Ordinal))
-                        guidText.Value = FormatAccessory("hair", nikolaSpec.Hair);
-                    else if (g.StartsWith("Root.Accessories.hat_hair_", StringComparison.Ordinal))
-                        guidText.Value = FormatAccessory("hat_hair", nikolaSpec.Hair);
-                }
-            }
-        }
-
-        // Update BOTH customOutfitItems (so ONI doesn't restore TopStandardBlue!) AND wearables
-        if (SaveContext.FindComponent(dupe, "WearableAccessorizer") is KObj wacc)
-        {
-            if (wacc.Find("customOutfitItems") is KMap customOutfits)
-            {
-                foreach (KPair entry in customOutfits.Entries)
-                {
-                    if (entry.Value is KSequence outfitRefs)
-                    {
-                        foreach (KObj resRef in outfitRefs.Items.OfType<KObj>())
-                        {
-                            if (resRef.Find("guid") is KObj guidObj && guidObj.Find("Guid") is KText guidText && !string.IsNullOrEmpty(guidText.Value))
-                            {
-                                string g = guidText.Value;
-                                if (g.StartsWith("Top", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    guidText.Value = "TopStandardYellow";
-                                }
-                                else if (g.StartsWith("Gloves", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    guidText.Value = "GlovesStandardGold";
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (wacc.Find("wearables") is KMap wearables)
-            {
-                foreach (KPair entry in wearables.Entries)
-                {
-                    if (entry.Value is KObj wearable && wearable.Find("animNames") is KSequence anims)
-                    {
-                        anims.Items.Clear();
-                        anims.Items.Add(new KText { Value = "shoes_basic_black_kanim" });
-                        anims.Items.Add(new KText { Value = "pants_basic_black_kanim" });
-                        anims.Items.Add(new KText { Value = "gloves_basic_gold_kanim" });
-                        anims.Items.Add(new KText { Value = "top_standard_yellow_kanim" });
-                    }
-                }
-            }
-        }
-
-        HashSet<string> activeDlcs = SaveContext.GetActiveDlcIds(save);
-        if (glowAura && activeDlcs.Contains("EXPANSION1_ID"))
-        {
-            AddTrait(dupe, "GlowStick");
-        }
-    }
-
-    public static void MakeSuperDuplicant(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, int attributeLevel = 1000)
-    {
-        SetAllAttributes(dupe, attributeLevel, 0f);
-        MasterAllValidSkills(save, dupe, catalog);
-        GrantAllInterests(save, dupe, catalog, 10f);
-        RemoveBadTraits(dupe, catalog);
-        ApplyImmortalHazardShield(save, dupe, catalog);
-
-        // Add all DLC-valid positive non-skill-granting traits from the real game catalog
-        HashSet<string> activeDlcs = SaveContext.GetActiveDlcIds(save);
-        string[] desiredGood =
-        [
-            "Twinkletoes", "StrongArm", "Greasemonkey", "DiversLung", "IronGut",
-            "StrongImmuneSystem", "EarlyBird", "NightOwl", "MoleHands", "FastLearner",
-            "InteriorDecorator", "GreenThumb", "ConstructionUp", "RanchingUp",
-            "StarryEyed", "FrostProof", "Regeneration", "DeeperDiversLungs",
-            "SunnyDisposition", "RockCrusher",
-        ];
-
-        var allowedTraits = new HashSet<string>(
-            catalog.GetTraitsFor(group: null, activeDlcs).Select(t => t.Id),
-            StringComparer.Ordinal);
-
-        foreach (string trait in desiredGood)
-        {
-            if (allowedTraits.Count == 0 || allowedTraits.Contains(trait))
-            {
-                AddTrait(dupe, trait);
-            }
-        }
-    }
-
-    public static void MakeSuperSaiyanMeep(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, int attributeLevel = 1000)
-    {
-        MakeSuperDuplicant(save, dupe, catalog, attributeLevel);
-        ApplySuperSaiyanMeepAppearance(save, dupe, catalog, glowAura: true);
-        string currentName = GetName(dupe).Trim();
-        if (!currentName.StartsWith("Super Saiyan", StringComparison.OrdinalIgnoreCase))
-        {
-            SetName(dupe, $"Super Saiyan {currentName}");
-        }
-    }
-
-    public static GameObjectRecord? SpawnSuperSaiyanMeep(ColonySave save, GameCatalog catalog)
-    {
-        // Pick an unused real Duplicant name from Klei's Personalities CSV (e.g. "Super Saiyan Bubbles", "Super Saiyan Nikola")
-        HashSet<string> activeDlcs = SaveContext.GetActiveDlcIds(save);
-        IReadOnlyList<GameCatalog.PersonalityInfo> pool = catalog.GetPersonalitiesFor(SaveContext.OrganicModel, activeDlcs);
-        var existing = new HashSet<string>(GetDuplicants(save).Select(GetName), StringComparer.OrdinalIgnoreCase);
-
-        string pickedName = "Meep";
-        foreach (GameCatalog.PersonalityInfo p in pool)
-        {
-            if (!existing.Contains(p.Name) && !existing.Contains($"Super Saiyan {p.Name}"))
-            {
-                pickedName = p.Name;
-                break;
-            }
-        }
-
-        GameObjectRecord? dupe = SpawnNewDuplicant(save, catalog, "MEEP", makeSuper: true, preferredModel: SaveContext.OrganicModel);
-        if (dupe == null) return null;
-
-        ApplySuperSaiyanMeepAppearance(save, dupe, catalog, glowAura: true);
-
-        string finalName = $"Super Saiyan {pickedName}";
-        if (existing.Contains(finalName))
-        {
-            int suffix = 2;
-            while (existing.Contains($"{finalName} {suffix}")) suffix++;
-            finalName = $"{finalName} {suffix}";
-        }
-
-        SetName(dupe, finalName);
-        return dupe;
+        // Health.Kill is called directly at zero HP if incapacitation is disabled.
+        if (SaveContext.FindComponent(dupe, "Health")?.Find("canBeIncapacitated") is KBool incapacitation)
+            incapacitation.Value = true;
+        if (!SaveContext.IsBionic(save, dupe)) DuplicantModifiers.SetBreathTag(save, dupe, true);
     }
 
     public static GameObjectRecord? SpawnNewDuplicant(
@@ -1248,12 +697,13 @@ public static class DuplicantService
         GameCatalog catalog,
         string? personalityId = null,
         bool makeSuper = false,
-        string? preferredModel = null)
+        string? preferredModel = null,
+        SuperConfig? config = null)
     {
         PrefabGroup? minionGroup = !string.IsNullOrEmpty(preferredModel)
             ? save.Body.Groups.FirstOrDefault(g => g.Name.Equals(preferredModel, StringComparison.OrdinalIgnoreCase) && g.Objects.Count > 0)
             : null;
-        minionGroup ??= save.Body.Groups.FirstOrDefault(g => g.Name is SaveContext.OrganicModel or SaveContext.BionicModel && g.Objects.Count > 0);
+        if (string.IsNullOrEmpty(preferredModel)) minionGroup = save.Body.Groups.FirstOrDefault(g => g.Name is SaveContext.OrganicModel or SaveContext.BionicModel && g.Objects.Count > 0);
         if (minionGroup == null || minionGroup.Objects.Count == 0)
         {
             return null;
@@ -1285,6 +735,8 @@ public static class DuplicantService
         }
 
         InventoryService.GetPocketItems(save, newDupe).Clear();
+        foreach (string tag in DuplicantModifiers.LiveTags)
+            if (DuplicantModifiers.HasTag(newDupe, tag, false)) DuplicantModifiers.SetTag(save, newDupe, tag, false, false);
         EnsureValidStateMachines(save, newDupe);
 
         IReadOnlyList<GameCatalog.PersonalityInfo> allowedPersonalities = catalog.GetPersonalitiesFor(model, activeDlcs);
@@ -1316,7 +768,7 @@ public static class DuplicantService
 
         if (makeSuper)
         {
-            MakeSuperDuplicant(save, newDupe, catalog, 1000);
+            ApplySuper(save, newDupe, catalog, config ?? new());
         }
 
         UpdateHeaderDuplicantCount(save);
@@ -1334,6 +786,7 @@ public static class DuplicantService
 
         if (removed && dupeInstanceId > 0)
         {
+            DuplicantEquipment.Release(save, dupe);
             PrefabGroup? proxyGroup = save.Body.Groups.FirstOrDefault(g => g.Name == "MinionAssignablesProxy");
             proxyGroup?.Objects.RemoveAll(p =>
                 SaveContext.FindComponent(p, "MinionAssignablesProxy") is KObj pc

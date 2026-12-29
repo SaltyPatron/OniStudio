@@ -13,7 +13,19 @@ public sealed partial class GameCatalog
         IReadOnlyList<string>? RequiredDlcIds = null,
         IReadOnlyList<string>? ForbiddenDlcIds = null);
 
-    public readonly record struct PrefabInfo(string Id, string Category, string? AnimName = null);
+    public sealed record Nutrition(float Kcal, int Quality, bool Cooked, bool CanRot, float SpoilSeconds, float PreserveK, float RotK, string[] RequiredDlc, string[] ForbiddenDlc);
+    public sealed record BuildingSize(int Width, int Height);
+    public sealed record RecipeSlot(string[] Choices, float? Amount);
+    public sealed record ItemRecipe(string? Station, RecipeSlot[] Inputs, float? Yield);
+    public sealed record MedicalUse(string? Station, string? Effect, string[] Cures);
+    public sealed record EquipmentSpec(string Slot, string Element, float Mass, float? OxygenCapacityKg = null);
+    public sealed record UnitSpec(float KgPerUnit, bool Counted);
+    public sealed record BankSpec(string Component, float ChargeJ, float Health, float LastDrawSeconds, float? LifetimeSeconds, float? SelfChargeW, float? MassOnLoadKg);
+    public readonly record struct PrefabInfo(string Id, string Category, string? AnimName = null,
+        Nutrition? Food = null, MedicalUse? Medical = null, string[]? Groups = null, string[]? UsedIn = null, ItemRecipe[]? Recipes = null, string[]? ResourceTags = null, string? Material = null, EquipmentSpec? Equipment = null, UnitSpec? Units = null, BankSpec? Bank = null)
+    {
+        public bool InGroup(string group) => Category == group || Groups?.Contains(group) == true;
+    }
 
     public readonly record struct SkillInfo(
         string Id,
@@ -23,7 +35,12 @@ public sealed partial class GameCatalog
         string RequiredDuplicantModel,
         IReadOnlyList<string> RequiredDlcIds,
         IReadOnlyList<string> ForbiddenDlcIds,
-        bool Deprecated);
+        bool Deprecated)
+    {
+        public string[] PriorSkills { get; init; } = [];
+        public string[] GrantingTraits { get; init; } = [];
+        public string[]? BaseGamePriorSkills { get; init; }
+    }
 
     public readonly record struct PersonalityInfo(
         string Id,

@@ -1,7 +1,24 @@
 <UserControl x:Class="OniStudio.Views.SchedulesWorkspace"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Background="{DynamicResource App.Background}" Padding="16">
-        <StackPanel x:Name="RootPanel"/>
-    </ScrollViewer>
+    <DockPanel Background="{DynamicResource App.Background}">
+        <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" Padding="16,10">
+            <StackPanel>
+            <WrapPanel>
+                <TextBox x:Name="ShiftQuery" Width="220" Tag="Shift or duplicant   Ctrl+F" Style="{StaticResource SearchField}" Margin="0,0,12,0" TextChanged="FindShifts"/>
+                <TextBlock x:Name="ShiftCount" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource App.Muted}"/>
+                <WrapPanel x:Name="Palette" VerticalAlignment="Center"/>
+            </WrapPanel>
+            <WrapPanel x:Name="AlarmBar" Margin="0,8,0,0">
+                <TextBlock x:Name="AlarmCount" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                <Button x:Name="MuteAlarms" Content="Mute all" Click="MuteAll" Padding="10,3" ToolTip="Silence all shift alarms, including filtered shifts"/>
+                <Button x:Name="EnableAlarms" Content="Enable all" Click="EnableAll" Margin="6,0,12,0" Padding="10,3" ToolTip="Enable all shift alarms, including filtered shifts"/>
+                <TextBlock Text="New shifts start muted. These controls affect all shifts." Foreground="{DynamicResource App.Muted}" VerticalAlignment="Center"/>
+            </WrapPanel>
+            </StackPanel>
+        </Border>
+        <ScrollViewer x:Name="TimelineScroll" VerticalScrollBarVisibility="Auto" Padding="16">
+            <StackPanel x:Name="RootPanel"/>
+        </ScrollViewer>
+    </DockPanel>
 </UserControl>

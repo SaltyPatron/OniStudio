@@ -18,8 +18,21 @@ public partial class WorldWorkspace : UserControl
         _session.SaveChanged += Refresh;
     }
 
+    private void ReturnToTop(object sender, RoutedEventArgs e) => Page.ScrollToTop();
+
+    private void JumpToSection(object sender, SelectionChangedEventArgs e)
+    {
+        if (Sections.SelectedItem is not SectionCard card) return;
+        if (card.Child is Expander expander) expander.IsExpanded = true;
+        Page.UpdateLayout();
+        Page.ScrollToVerticalOffset(card.TranslatePoint(new Point(), RootPanel).Y);
+        Sections.SelectedIndex = -1;
+    }
+
     public void Refresh()
     {
+        Sections.ItemsSource = null;
+        Scope.Text = _session.World is { } current ? $"Active asteroid · {current.Name}   /   {current.Width} × {current.Height}" : "";
         RootPanel.Children.Clear();
         if (_session.Save == null)
         {
@@ -87,7 +100,35 @@ public partial class WorldWorkspace : UserControl
             return $"Merged {groups:N0} element stacks and removed {removed:N0} duplicate debris objects.";
         });
 
-        RootPanel.Children.Add(new SectionCard("Colony Maintenance & Cheats", "One-click colony upkeep, research unlock, and performance cleanup.", maintWrap));
+        RootPanel.Children.Add(new SectionCard("Colony actions and cheats", null, maintWrap, collapsed: true));
+
+        var endpoints = TeleportNetwork.Read(save);
+        if (endpoints.Count > 0)
+        {
+            var network = new StackPanel();
+            foreach (var endpoint in endpoints)
+            {
+                var targets = TeleportNetwork.Candidates(endpoint, endpoints).ToList();
+                string detail = endpoint.Prefab == "TeleportalPad" ? " · logic-controlled pad" :
+                    TeleportNetwork.Receiver(endpoint.Prefab) == null ? "" : targets.Count switch
+                    {
+                        0 => " · no off-world receiver found",
+                        1 => $" → {targets[0].WorldName} ({targets[0].X}, {targets[0].Y})",
+                        _ => $" · {targets.Count} possible receivers, ambiguous route"
+                    };
+                var button = new Button
+                {
+                    Content = $"{endpoint.WorldName} · {_session.Catalog.LabelOf(endpoint.Prefab)} ({endpoint.X}, {endpoint.Y})" +
+                        (endpoint.Queued ? " · queued" : " · spawned") + detail,
+                    HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2),
+                    IsEnabled = endpoint.WorldId.HasValue, ToolTip = endpoint.Prefab + " · Show location on map"
+                };
+                button.Click += (_, _) => _session.JumpToMap(endpoint.X, endpoint.Y);
+                network.Children.Add(button);
+            }
+            RootPanel.Children.Add(new SectionCard($"Teleporters ({endpoints.Count})",
+                "Possible routes include queued spawns. The game selects the receiver when it runs.", network, collapsed: true));
+        }
 
         // 2. Asteroids & Spaced Out! Cluster
         List<AsteroidSummary> asteroids = ClusterService.GetAsteroids(save, _session.Catalog);
@@ -237,7 +278,7 @@ public partial class WorldWorkspace : UserControl
             terraWrap.Children.Add(terraMass);
             terraWrap.Children.Add(terraTemp);
             terraWrap.Children.Add(flattenBtn);
-            RootPanel.Children.Add(new SectionCard($"Asteroid Sandbox Terraformer ({_session.World.Name})", "Preserves Neutronium perimeter and geyser foundation pads.", terraWrap));
+            RootPanel.Children.Add(new SectionCard($"Asteroid Sandbox Terraformer ({_session.World.Name})", "Preserves Neutronium perimeter and geyser foundation pads.", terraWrap, collapsed: true));
         }
 
         // 4. Colony Difficulty & Custom Game Settings
@@ -261,7 +302,8 @@ public partial class WorldWorkspace : UserControl
                 grid.Children.Add(card);
             }
 
-            RootPanel.Children.Add(new SectionCard("Colony Difficulty & Custom Game Settings", "Includes debugWasUsed achievement lock toggle.", grid));
+            RootPanel.Children.Add(new SectionCard("Colony Difficulty & Custom Game Settings", "Includes the debugWasUsed setting.", grid, collapsed: true));
         }
+        Sections.ItemsSource = RootPanel.Children.OfType<SectionCard>().ToArray();
     }
 }

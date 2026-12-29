@@ -23,7 +23,6 @@ public partial class MapWorkspace : UserControl
     }
 
     private readonly StudioSession _session;
-    private readonly Dictionary<MapToolMode, Button> _toolBtns = [];
     private readonly EditTemplates _templates = EditTemplates.Load();
     private readonly SearchablePicker _brushElementPicker = new(175);
     private readonly NumericField _brushTempField;
@@ -61,6 +60,8 @@ public partial class MapWorkspace : UserControl
 
     public void BeginTilePick(string prompt, Action<int, int> onPicked, Action onCancelled)
     {
+        Viewport.ClearSelection();
+        Viewport.PickingCoordinates = true;
         _tilePickCallback = onPicked;
         _tilePickCancel = onCancelled;
         TilePickText.Text = $"Pick Mode: {prompt} — Left-click any tile on the map.";
@@ -71,10 +72,16 @@ public partial class MapWorkspace : UserControl
     private void CancelTilePickClick(object sender, RoutedEventArgs e)
     {
         Action? cancel = _tilePickCancel;
+        EndTilePick();
+        cancel?.Invoke();
+    }
+
+    internal void EndTilePick()
+    {
         _tilePickCallback = null;
+        Viewport.PickingCoordinates = false;
         _tilePickCancel = null;
         TilePickBanner.Visibility = Visibility.Collapsed;
-        cancel?.Invoke();
     }
 
     public MapWorkspace(StudioSession session)
@@ -87,6 +94,16 @@ public partial class MapWorkspace : UserControl
         _brushRadField = new NumericField(0, 0, 100000, true, "Rad:", "rads", 56);
         _brushGermCount = new NumericField(0, 0, 2_000_000_000, false, "Count:", null, 68) { Margin = new Thickness(6, 0, 0, 0) };
 
+        Viewport.MovePreviewChanged += message =>
+        {
+            PreviewText.Text = message;
+            PreviewBanner.Visibility = message.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        Viewport.HistoryChanged += () =>
+        {
+            UndoButton.IsEnabled = Viewport.CanUndo;
+            RedoButton.IsEnabled = Viewport.CanRedo;
+        };
         BuildToolbar();
         BuildBrushStrip();
         BuildBlueprintStudioPanel();
@@ -98,7 +115,10 @@ public partial class MapWorkspace : UserControl
         Viewport.RegionCopied += OnRegionCopied;
         Viewport.BlueprintCaptured += OnBlueprintCaptured;
         Viewport.StatusChanged += msg => _session.ReportStatus(msg);
-        Viewport.GridEdited += () => _session.NotifyMutated();
+        Viewport.GridEdited += () => _session.NotifyMutated(mapEdit: true);
+        Viewport.PositionsEdited += _session.PositionsEdited;
+        RightTabs.SelectionChanged += (_, e) => { if (e.Source == RightTabs && RoomsTab.IsSelected) RefreshRoomActions(); };
+        _session.NonMapEdit += Viewport.ClearHistory;
 
         _session.SaveChanged += Refresh;
         _session.DataMutated += () =>
@@ -111,6 +131,7 @@ public partial class MapWorkspace : UserControl
     public void JumpToWorldCoord(int worldX, int worldY)
     {
         if (_session.World == null) return;
+        Viewport.ClearSelection();
         int lx = worldX - ColonyWorlds.WorldOriginX(_session.World);
         int ly = worldY - ColonyWorlds.WorldOriginY(_session.World);
         if (lx >= 0 && ly >= 0 && lx < _session.World.Width && ly < _session.World.Height)
@@ -133,6 +154,7 @@ public partial class MapWorkspace : UserControl
         if (_session.Save == null || _session.World == null || _session.Grid == null)
         {
             Viewport.Bind(null, null, null, 0, 0);
+            BindRooms();
             InspectorPanel.Children.Clear();
             _germStrip.Visibility = Visibility.Collapsed;
             return;
@@ -141,6 +163,7 @@ public partial class MapWorkspace : UserControl
         _germStrip.Visibility = _session.Grid.HasDisease ? Visibility.Visible : Visibility.Collapsed;
         (int homeX, int homeY) = FindHomeCell(_session.Save, _session.World);
         Viewport.Bind(_session.Save, _session.World, _session.Grid, homeX, homeY);
+        BindRooms();
         RenderInspector(homeX, homeY);
     }
 
@@ -148,7 +171,7 @@ public partial class MapWorkspace : UserControl
     {
         (MapToolMode Mode, string Label, string Tip)[] tools =
         [
-            (MapToolMode.Pick, "Pick", "Inspect cell (V)"),
+            (MapToolMode.Pick, "Select & move", "Select or drag objects (V). Ctrl+click to group."),
             (MapToolMode.Paint, "Paint", "Paint cells with brush (P)"),
             (MapToolMode.Line, "Line", "Drag straight line; hold Shift to snap H/V/45° (L)"),
             (MapToolMode.Room, "Room", "Drag hollow room shell with live ONI room-size HUD (H)"),
@@ -162,18 +185,21 @@ public partial class MapWorkspace : UserControl
             (MapToolMode.Replace, "Replace", "Replace all cells of clicked element (R)"),
         ];
 
+        ToolChooser.Items.Add(new ComboBoxItem { Content = "More tools…", Visibility = Visibility.Collapsed });
         foreach ((MapToolMode mode, string label, string tip) in tools)
         {
-            MapToolMode captured = mode;
-            var btn = new Button { Content = label, ToolTip = tip, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 4, 2) };
-            btn.Click += (_, _) => SelectTool(captured);
-            _toolBtns[mode] = btn;
-            ToolButtons.Children.Add(btn);
+            if (mode is MapToolMode.Pick or MapToolMode.Paint or MapToolMode.Room or MapToolMode.Excavate)
+            {
+                var shortcut = new RadioButton
+                {
+                    Content = mode == MapToolMode.Pick ? "Select & move" : label, ToolTip = tip, Tag = mode,
+                    Style = (Style)FindResource("CategoryButton"), Margin = new Thickness(0, 0, 3, 0)
+                };
+                shortcut.Click += (_, _) => { SelectTool(mode); Viewport.Focus(); };
+                QuickTools.Children.Add(shortcut);
+            }
+            else ToolChooser.Items.Add(new ComboBoxItem { Content = label, ToolTip = tip, Tag = mode });
         }
-
-        var takeBtn = new Button { Content = "Eyedropper", ToolTip = "Copy selected cell into brush (I or Right-click map)", Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(4, 0, 0, 2) };
-        takeBtn.Click += (_, _) => Viewport.SampleAt(Viewport.SelectedX, Viewport.SelectedY);
-        ToolButtons.Children.Add(takeBtn);
 
         SelectTool(MapToolMode.Pick);
     }
@@ -243,18 +269,18 @@ public partial class MapWorkspace : UserControl
                 _session.ReportStatus(err, isError: true);
             }
         };
-        BrushStrip.Children.Add(nameBox);
-        BrushStrip.Children.Add(saveBrushBtn);
+        TemplateStrip.Children.Add(nameBox);
+        TemplateStrip.Children.Add(saveBrushBtn);
 
         _savedBrushBox.ToolTip = "Load saved brush";
         _savedBrushBox.SelectionChanged += (_, _) =>
         {
             if (_savedBrushBox.SelectedItem is EditTemplates.SavedBrush sb) OnBrushSampled(sb.ToBrush());
         };
-        BrushStrip.Children.Add(_savedBrushBox);
+        TemplateStrip.Children.Add(_savedBrushBox);
 
         _stampReadout.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
-        BrushStrip.Children.Add(_stampReadout);
+        TemplateStrip.Children.Add(_stampReadout);
 
         var saveRegionBtn = new Button { Content = "Save Stamp", Padding = new Thickness(8, 4, 8, 4) };
         saveRegionBtn.Click += (_, _) =>
@@ -270,7 +296,7 @@ public partial class MapWorkspace : UserControl
                 _session.ReportStatus(err, isError: true);
             }
         };
-        BrushStrip.Children.Add(saveRegionBtn);
+        TemplateStrip.Children.Add(saveRegionBtn);
 
         _savedRegionBox.ToolTip = "Load saved stamp region";
         _savedRegionBox.SelectionChanged += (_, _) =>
@@ -284,7 +310,7 @@ public partial class MapWorkspace : UserControl
                 _session.ReportStatus($"Loaded stamp '{sr.Name}' ({reg.Width}×{reg.Height}).");
             }
         };
-        BrushStrip.Children.Add(_savedRegionBox);
+        TemplateStrip.Children.Add(_savedRegionBox);
         ReloadTemplates();
     }
 
@@ -570,7 +596,9 @@ public partial class MapWorkspace : UserControl
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(bp.Id)) bp.Id = "imported_" + Guid.NewGuid().ToString("N")[..6];
+            if (string.IsNullOrWhiteSpace(bp.Id) || BuiltInBlueprints.FindById(bp.Id) != null ||
+                BlueprintLibrary.LoadUserBlueprints().Any(other => other.Id.Equals(bp.Id, StringComparison.OrdinalIgnoreCase)))
+                bp.Id = "imported_" + Guid.NewGuid().ToString("N");
             if (string.IsNullOrWhiteSpace(bp.Category)) bp.Category = "My Saved Blueprints";
             BlueprintLibrary.SaveUserBlueprint(bp);
             ReloadBlueprints(bp.Id);
@@ -634,13 +662,32 @@ public partial class MapWorkspace : UserControl
     private void SelectTool(MapToolMode mode)
     {
         Viewport.Tool = mode;
-        foreach ((MapToolMode m, Button btn) in _toolBtns)
-        {
-            btn.Style = m == mode ? (Style)FindResource("AccentButton") : (Style)FindResource(typeof(Button));
-        }
-
+        foreach (RadioButton shortcut in QuickTools.Children) shortcut.IsChecked = Equals(shortcut.Tag, mode);
+        ToolChooser.SelectedItem = ToolChooser.Items.Cast<ComboBoxItem>().FirstOrDefault(i => Equals(i.Tag, mode)) ?? ToolChooser.Items[0];
+        bool paint = mode is not (MapToolMode.Pick or MapToolMode.Stamp or MapToolMode.Copy);
+        BrushStrip.Visibility = paint ? Visibility.Visible : Visibility.Collapsed;
+        Library.Visibility = mode == MapToolMode.Pick ? Visibility.Collapsed : Visibility.Visible;
+        SizeControls.Visibility = mode is MapToolMode.Paint or MapToolMode.Line or MapToolMode.Excavate or MapToolMode.Thermal or MapToolMode.Mass
+            ? Visibility.Visible : Visibility.Collapsed;
+        InteriorToggleBtn.Visibility = mode is MapToolMode.Excavate or MapToolMode.Room ? Visibility.Visible : Visibility.Collapsed;
+        if (mode != MapToolMode.Pick) Viewport.ClearSelection();
+        if (_session.Save != null) RenderInspector(Viewport.SelectedX, Viewport.SelectedY);
         Viewport.InvalidateVisual();
     }
+
+    private void ChangeTool(object sender, SelectionChangedEventArgs e)
+    {
+        if (ToolChooser.SelectedItem is ComboBoxItem { Tag: MapToolMode mode } && Viewport.Tool != mode)
+        {
+            SelectTool(mode);
+            Viewport.Focus();
+        }
+    }
+
+    private void ToggleActions(object sender, RoutedEventArgs e) =>
+        MapActions.Visibility = MapActions.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+
+    private void SampleClick(object sender, RoutedEventArgs e) => Viewport.SampleAt(Viewport.SelectedX, Viewport.SelectedY);
 
     private void OnBrushSampled(CellBrush brush)
     {
@@ -692,12 +739,19 @@ public partial class MapWorkspace : UserControl
             int wy = ColonyWorlds.WorldOriginY(_session.World) + cy;
             Action<int, int> cb = _tilePickCallback;
             _tilePickCallback = null;
+            Viewport.PickingCoordinates = false;
             _tilePickCancel = null;
             TilePickBanner.Visibility = Visibility.Collapsed;
             cb(wx, wy);
             return;
         }
 
+        if (Viewport.Tool == MapToolMode.Pick)
+        {
+            if (!RoomsTab.IsSelected) RightTabs.SelectedIndex = 0;
+            else RefreshRoomActions();
+            InspectorScroll.ScrollToHome();
+        }
         RenderInspector(cx, cy);
     }
 
@@ -711,6 +765,8 @@ public partial class MapWorkspace : UserControl
         int wy = ColonyWorlds.WorldOriginY(_session.World) + cy;
         int simIdx = _session.Grid.Index(_session.World.SimX + cx, _session.World.SimY + cy);
         int worldIdx = ColonyWorlds.WorldIndex(_session.Save, _session.World, cx, cy);
+
+        BuildSelection(cx, cy);
 
         // 1. Cell Terrain & Germ Properties
         var cellBody = new StackPanel();
@@ -748,7 +804,7 @@ public partial class MapWorkspace : UserControl
             Viewport.PushUndoSnapshot();
             CellEdit.Apply(_session.Grid, _session.World, cx, cy, new CellBrush(hash, tempK, massField.FloatValue, radField.FloatValue, dHash, dCount));
             Viewport.RefreshTerrain();
-            _session.NotifyMutated($"Updated cell ({cx}, {cy}) to {eName}.");
+            _session.NotifyMutated($"Updated cell ({cx}, {cy}) to {eName}.", mapEdit: true);
         }
 
         elemPicker.OptionCommitted += opt =>
@@ -821,7 +877,7 @@ public partial class MapWorkspace : UserControl
         btnRow.Children.Add(revealHereBtn);
         cellBody.Children.Add(btnRow);
 
-        InspectorPanel.Children.Add(new SectionCard($"Cell ({cx}, {cy})", $"World ({wx}, {wy}) • Sim #{simIdx}", cellBody));
+        InspectorPanel.Children.Add(new SectionCard($"Cell ({cx}, {cy})", $"World ({wx}, {wy}) • Sim #{simIdx}", cellBody, collapsed: Viewport.Picked.Count > 0));
 
         // 2. Backwall card (when save has backwall layer)
         if (_session.Grid.HasBackwall)
@@ -851,50 +907,12 @@ public partial class MapWorkspace : UserControl
             bwBody.Children.Add(bwPicker);
             bwBody.Children.Add(bwMassField);
             bwBody.Children.Add(bwTempField);
-            InspectorPanel.Children.Add(new SectionCard("Backwall", null, bwBody));
+            InspectorPanel.Children.Add(new SectionCard("Backwall", null, bwBody, collapsed: true));
         }
 
-        // 3. Entities at this cell
-        var here = new List<(string Prefab, GameObjectRecord Obj)>();
-        foreach (PrefabGroup group in _session.Save.Body.Groups)
-        {
-            if (group.Name is "Asteroid" or "SaveGame" or "MinionAssignablesProxy") continue;
-            foreach (GameObjectRecord obj in group.Objects)
-            {
-                if ((int)Math.Floor(obj.X) == wx && (int)Math.Floor(obj.Y) == wy) here.Add((group.Name, obj));
-            }
-        }
-
-        var entBody = new StackPanel();
-        if (here.Count == 0)
-        {
-            var empty = new TextBlock { Text = "No objects at this exact tile." };
-            empty.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
-            entBody.Children.Add(empty);
-        }
-        else
-        {
-            foreach ((string prefab, GameObjectRecord obj) in here)
-            {
-                GameObjectRecord captured = obj;
-                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-                var inspectBtn = new Button { Content = "Inspect", Padding = new Thickness(8, 3, 8, 3) };
-                inspectBtn.Click += (_, _) => _session.InspectRaw(captured);
-                DockPanel.SetDock(inspectBtn, Dock.Right);
-                row.Children.Add(inspectBtn);
-
-                string label = prefab is "Minion" or "BionicMinion"
-                    ? $"{DuplicantService.GetName(obj)} ({prefab})"
-                    : _session.Catalog.DisplayOf(prefab);
-                row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-                entBody.Children.Add(row);
-            }
-        }
-
-        InspectorPanel.Children.Add(new SectionCard($"Entities Here ({here.Count})", "Click Inspect to edit raw components.", entBody));
     }
 
-    private static (int X, int Y) FindHomeCell(ColonySave save, ColonyWorld world)
+    internal static (int X, int Y) FindHomeCell(ColonySave save, ColonyWorld world)
     {
         int ox = ColonyWorlds.WorldOriginX(world);
         int oy = ColonyWorlds.WorldOriginY(world);
@@ -978,7 +996,7 @@ public partial class MapWorkspace : UserControl
         Viewport.PushUndoSnapshot();
         int cleared = CellEdit.ClearGerms(_session.Grid, _session.World);
         Viewport.RefreshTerrain();
-        _session.NotifyMutated($"Cleared germs from {cleared:N0} cells.");
+        _session.NotifyMutated($"Cleared germs from {cleared:N0} cells.", mapEdit: true);
     }
 
     private void PurgeRadClick(object sender, RoutedEventArgs e)
@@ -987,18 +1005,27 @@ public partial class MapWorkspace : UserControl
         Viewport.PushUndoSnapshot();
         int cleared = CellEdit.ClearRadiation(_session.Grid, _session.World);
         Viewport.RefreshTerrain();
-        _session.NotifyMutated($"Cleared radiation from {cleared:N0} cells.");
+        _session.NotifyMutated($"Cleared radiation from {cleared:N0} cells.", mapEdit: true);
     }
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (Keyboard.FocusedElement is TextBox) return;
+        if (e.Key == Key.Escape && _tilePickCallback != null)
+        {
+            CancelTilePickClick(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (Viewport.PickingCoordinates || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             if (e.Key == Key.Z) { Viewport.Undo(); e.Handled = true; }
             else if (e.Key == Key.Y) { Viewport.Redo(); e.Handled = true; }
             return;
         }
+
+        if (!Viewport.IsKeyboardFocusWithin) return;
+        if (HandleMovement(e)) { e.Handled = true; return; }
 
         switch (e.Key)
         {

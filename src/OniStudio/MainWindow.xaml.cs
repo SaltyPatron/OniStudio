@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private bool _fillingColonies;
     private bool _fillingWorlds;
     private bool _opening;
+    private bool _writing;
     private string _baseTitle = "Oni Studio";
     private RadioButton? _returnNavAfterPick;
 
@@ -41,20 +42,43 @@ public partial class MainWindow : Window
         InitializeComponent();
         StudioSettings settings = StudioSettings.Load();
         ThemeManager.Apply(dark: settings.DarkTheme);
-        ThemeButton.Content = settings.DarkTheme ? "Light Theme" : "Dark Theme";
+        SetThemeAction();
 
         _mapView = new MapWorkspace(_session);
         _duplicantsView = new DuplicantsWorkspace(_session);
         _spawnerView = new SpawnerWorkspace(_session);
         _resourcesView = new ResourcesWorkspace(_session);
+        _spawnerView.InspectStacks += id =>
+        {
+            NavResources.IsChecked = true;
+            _resourcesView.ShowStacks(id);
+        };
+        _resourcesView.SpawnMore += id =>
+        {
+            NavSpawner.IsChecked = true;
+            _spawnerView.Browse("All", id);
+        };
         _schedulesView = new SchedulesWorkspace(_session);
+        _schedulesView.PrioritiesRequested += () =>
+        {
+            NavDuplicants.IsChecked = true;
+            if (_duplicantsView.RosterList.Items.Count == 0) _duplicantsView.RosterSearch.Clear();
+            _duplicantsView.TabPriorities.IsSelected = true;
+        };
+        _schedulesView.PrioritiesChanged += _duplicantsView.Refresh;
+        _duplicantsView.ShiftBuilderRequested += shifts =>
+        {
+            NavSchedules.IsChecked = true;
+            _schedulesView.OpenBuilder(shifts);
+        };
         _worldView = new WorldWorkspace(_session);
         _geysersView = new GeysersWorkspace(_session);
         _historyView = new HistoryWorkspace(_session);
         _rawView = new RawInspectorWorkspace(_session);
         _catalogView = new CatalogWorkspace(_session);
 
-        WorkspaceHost.Content = _mapView;
+        InitializeNavigation();
+        ShowOverview();
 
         _session.StatusMessage += (msg, isError) =>
         {
@@ -63,6 +87,14 @@ public partial class MainWindow : Window
         };
         _session.MapJumpRequested += (wx, wy) =>
         {
+            if (WorldPicker.ItemsSource is List<WorldChoice> choices)
+            {
+                var destination = choices.FirstOrDefault(c =>
+                    (uint)(wx - ColonyWorlds.WorldOriginX(c.World)) < c.World.Width &&
+                    (uint)(wy - ColonyWorlds.WorldOriginY(c.World)) < c.World.Height);
+                if (destination == null) { _session.ReportStatus("Location is outside the mapped asteroids.", true); return; }
+                WorldPicker.SelectedItem = destination;
+            }
             NavMap.IsChecked = true;
             _mapView.JumpToWorldCoord(wx, wy);
         };
@@ -109,28 +141,25 @@ public partial class MainWindow : Window
         _session.SaveChanged += UpdateLiveCounters;
         _session.DataMutated += UpdateLiveCounters;
         _session.DirtyChanged += UpdateDirtyIndicator;
+        _session.FileSaved += () =>
+        {
+            UpdateDirtyIndicator();
+            if (NavOverview.IsChecked == true) ShowOverview();
+        };
 
         Loaded += OnLoaded;
     }
 
-    private RadioButton GetActiveNavButton()
-    {
-        if (NavDuplicants.IsChecked == true) return NavDuplicants;
-        if (NavSpawner.IsChecked == true) return NavSpawner;
-        if (NavResources.IsChecked == true) return NavResources;
-        if (NavSchedules.IsChecked == true) return NavSchedules;
-        if (NavWorld.IsChecked == true) return NavWorld;
-        if (NavGeysers.IsChecked == true) return NavGeysers;
-        if (NavHistory.IsChecked == true) return NavHistory;
-        if (NavRaw.IsChecked == true) return NavRaw;
-        if (NavCatalog.IsChecked == true) return NavCatalog;
-        return NavMap;
-    }
+    private RadioButton GetActiveNavButton() => _activeNav ?? NavOverview;
 
     private void UpdateDirtyIndicator()
     {
         bool dirty = _session.IsDirty;
         UnsavedBadge.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+        SaveButton.IsEnabled = _save != null && _path != null;
+        var target = _path == null ? null : ResolveQuickSavePath(_path);
+        SaveButton.Content = _path != null && !PathsEqual(_path, target!) ? "Save copy" : "Save";
+        SaveButton.ToolTip = target == null ? "Open a save first" : $"Ctrl+S   {target}";
         Title = dirty ? $"* {_baseTitle}" : _baseTitle;
     }
 
@@ -155,8 +184,9 @@ public partial class MainWindow : Window
 
         NavDuplicants.Content = $"Duplicants ({dupes})";
         NavSchedules.Content = $"Schedules ({schedules})";
-        NavGeysers.Content = $"Geysers & Vents ({geysers})";
-        ColonySummary.Text = $"{baseName}  •  Cycle {cycles}  •  {dupes} Duplicants  •  {geysers} Geysers  •  {objects:N0} objects  •  Build {save.BuildVersion}";
+        NavGeysers.Content = $"Geysers & vents ({geysers})";
+        ColonySummary.Text = $"{baseName}   ·   Cycle {cycles}   ·   {dupes} duplicants   ·   {objects:N0} objects   ·   Build {save.BuildVersion}";
+        if (NavOverview.IsChecked == true) ShowOverview();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -167,6 +197,8 @@ public partial class MainWindow : Window
             dlg.ShowDialog();
         }
 
+        Activated += RefreshWorkshop;
+        RefreshWorkshop(this, EventArgs.Empty);
         var progress = new Progress<string>(text => _session.ReportStatus(text));
         try
         {
@@ -178,11 +210,14 @@ public partial class MainWindow : Window
         }
 
         IReadOnlyList<ColonyFile> files = await Task.Run(ColonyFiles.Discover);
+        // Discovery can complete after the user has opened a save manually.
+        if (_opening || _save != null) return;
         BindColonies(files, null);
         ColonyFile? newest = files.FirstOrDefault();
         if (newest == null)
         {
-            _session.ReportStatus("Click Open to load any .sav file.");
+            _session.Bind(null, null, null);
+            _session.ReportStatus("Open a .sav file or browse the game catalog.");
             return;
         }
 
@@ -198,10 +233,7 @@ public partial class MainWindow : Window
             try
             {
                 await Task.Run(() => FirstRun.ResetAndRescan(progress));
-                if (_save != null)
-                {
-                    _session.Bind(_save, _session.World, _path);
-                }
+                _session.Bind(_save, _session.World, _path);
             }
             catch (Exception ex)
             {
@@ -223,11 +255,17 @@ public partial class MainWindow : Window
         if (res == MessageBoxResult.Cancel) return false;
         if (res == MessageBoxResult.Yes)
         {
-            string target = ResolveQuickSavePath(_path);
-            StudioSettings.CreateAutoBackup(target);
-            File.WriteAllBytes(target, _save.Write());
-            _path = target;
-            _session.ClearDirty();
+            try
+            {
+                string target = ResolveQuickSavePath(_path);
+                Publish(_save, target, !PathsEqual(target, _path));
+                Saved(target);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.GetBaseException().Message, "Could not save", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
         }
 
         return true;
@@ -235,7 +273,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (!ConfirmDiscardOrSave("closing Oni Studio"))
+        if (_writing || _opening || !ConfirmDiscardOrSave("closing Oni Studio"))
         {
             e.Cancel = true;
         }
@@ -246,7 +284,10 @@ public partial class MainWindow : Window
         if (_protect != null && PathsEqual(currentPath, _protect) && !currentPath.EndsWith(".edited.sav", StringComparison.OrdinalIgnoreCase))
         {
             string folder = Path.GetDirectoryName(currentPath) ?? "";
-            return Path.Combine(folder, Path.GetFileNameWithoutExtension(currentPath) + ".edited.sav");
+            string stem = Path.GetFileNameWithoutExtension(currentPath);
+            string path = Path.Combine(folder, stem + ".edited.sav");
+            for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{stem} {i}.edited.sav");
+            return path;
         }
 
         return currentPath;
@@ -254,13 +295,21 @@ public partial class MainWindow : Window
 
     private void NavChanged(object sender, RoutedEventArgs e)
     {
-        if (WorkspaceHost == null || _mapView == null) return;
-        if (ReferenceEquals(sender, NavMap)) WorkspaceHost.Content = _mapView;
+        if (WorkspaceHost == null || _mapView == null || sender is not RadioButton nav) return;
+        TrackNavigation(nav);
+        if (!ReferenceEquals(sender, NavMap))
+        {
+            _mapView.EndTilePick();
+            _returnNavAfterPick = null;
+            _session.FlushPositions();
+        }
+        if (ReferenceEquals(sender, NavOverview)) ShowOverview();
+        else if (ReferenceEquals(sender, NavMap)) WorkspaceHost.Content = _mapView;
         else if (ReferenceEquals(sender, NavDuplicants)) WorkspaceHost.Content = _duplicantsView;
         else if (ReferenceEquals(sender, NavSpawner)) WorkspaceHost.Content = _spawnerView;
         else if (ReferenceEquals(sender, NavResources)) WorkspaceHost.Content = _resourcesView;
         else if (ReferenceEquals(sender, NavSchedules)) WorkspaceHost.Content = _schedulesView;
-        else if (ReferenceEquals(sender, NavWorld)) WorkspaceHost.Content = _worldView;
+        else if (ReferenceEquals(sender, NavWorld)) { WorkspaceHost.Content = _worldView; _worldView.Refresh(); }
         else if (ReferenceEquals(sender, NavGeysers)) WorkspaceHost.Content = _geysersView;
         else if (ReferenceEquals(sender, NavHistory)) WorkspaceHost.Content = _historyView;
         else if (ReferenceEquals(sender, NavRaw)) WorkspaceHost.Content = _rawView;
@@ -271,7 +320,7 @@ public partial class MainWindow : Window
     {
         bool nextDark = !ThemeManager.IsDark;
         ThemeManager.Apply(nextDark);
-        ThemeButton.Content = nextDark ? "Light Theme" : "Dark Theme";
+        SetThemeAction();
         StudioSettings.Current.DarkTheme = nextDark;
         StudioSettings.Current.Save();
     }
@@ -280,7 +329,7 @@ public partial class MainWindow : Window
     {
         if (_fillingColonies || _opening || ColonyPicker.SelectedItem is not ColonyFile file) return;
         if (_path != null && PathsEqual(file.Path, _path)) return;
-        if (!ConfirmDiscardOrSave("switching colonies"))
+        if (_writing)
         {
             BindColonies(_colonies, _path);
             return;
@@ -302,32 +351,49 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) await OpenPath(dialog.FileName);
     }
 
-    private async void QuickSaveClick(object sender, RoutedEventArgs e)
+    private static string? Publish(ColonySave save, string path, bool createOnly)
     {
-        if (_save == null || _path == null) return;
-        string chosen = ResolveQuickSavePath(_path);
+        var settings = StudioSettings.Current;
+        return SavePublication.Publish(save, path, settings.AutoBackupOnSave ? StudioSettings.BackupsDirectory : null,
+            settings.MaxBackups, createOnly);
+    }
 
-        ColonySave save = _save;
-        _session.ReportStatus("Creating backup & saving…");
+    private void Saved(string path)
+    {
+        _path = path;
+        Remember(path);
+        _session.Saved(path);
+    }
+
+    private async Task WriteAsync(string path, bool createOnly = false)
+    {
+        if (_save == null || _writing || _opening) return;
+        _writing = true;
+        IsEnabled = false;
+        _session.ReportStatus("Validating and saving…");
         try
         {
-            string? backup = await Task.Run(() =>
-            {
-                string? b = StudioSettings.CreateAutoBackup(chosen);
-                File.WriteAllBytes(chosen, save.Write());
-                return b;
-            });
-            _path = chosen;
-            _session.ClearDirty();
-            Remember(chosen);
-            _session.ReportStatus(backup != null
-                ? $"Saved to {Path.GetFileName(chosen)} (backup created)."
-                : "Saved cleanly to " + chosen);
+            ColonySave current = _save;
+            string? note = await Task.Run(() => Publish(current, path, createOnly));
+            Saved(path);
+            _session.ReportStatus($"Saved {path}. {note}");
         }
         catch (Exception ex)
         {
-            _session.ReportStatus(ex.InnerException?.Message ?? ex.Message, isError: true);
+            _session.ReportStatus($"Save failed. {ex.GetBaseException().Message}", isError: true);
         }
+        finally
+        {
+            _writing = false;
+            IsEnabled = true;
+        }
+    }
+
+    private async void QuickSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_path == null) return;
+        string target = ResolveQuickSavePath(_path);
+        await WriteAsync(target, createOnly: !PathsEqual(_path, target));
     }
 
     private async void SaveClick(object sender, RoutedEventArgs e)
@@ -352,24 +418,7 @@ public partial class MainWindow : Window
             }
         }
 
-        ColonySave save = _save;
-        _session.ReportStatus("Saving…");
-        try
-        {
-            await Task.Run(() =>
-            {
-                StudioSettings.CreateAutoBackup(chosen);
-                File.WriteAllBytes(chosen, save.Write());
-            });
-            _path = chosen;
-            _session.ClearDirty();
-            Remember(chosen);
-            _session.ReportStatus("Saved " + chosen);
-        }
-        catch (Exception ex)
-        {
-            _session.ReportStatus(ex.InnerException?.Message ?? ex.Message, isError: true);
-        }
+        await WriteAsync(chosen);
     }
 
     private async void NewClick(object sender, RoutedEventArgs e)
@@ -381,30 +430,24 @@ public partial class MainWindow : Window
         int n = 2;
         while (File.Exists(chosen)) chosen = Path.Combine(folder, $"{stem} Copy {n++}.sav");
 
-        ColonySave save = _save;
-        _session.ReportStatus("Creating copy…");
-        try
-        {
-            await Task.Run(() => File.WriteAllBytes(chosen, save.Write()));
-            _path = chosen;
-            _protect = null;
-            Remember(chosen);
-            _session.ReportStatus("Created " + chosen);
-        }
-        catch (Exception ex)
-        {
-            _session.ReportStatus(ex.InnerException?.Message ?? ex.Message, isError: true);
-        }
+        await WriteAsync(chosen, createOnly: true);
     }
 
     private async Task OpenPath(string path)
     {
-        if (_opening) return;
+        if (_opening || _writing) return;
+        if (!ConfirmDiscardOrSave("opening another save"))
+        {
+            BindColonies(_colonies, _path);
+            return;
+        }
         _opening = true;
+        IsEnabled = false;
         _session.ReportStatus("Loading " + Path.GetFileName(path) + "…");
         try
         {
             ColonySave loaded = await Task.Run(() => ColonySave.Load(path));
+            ResetNavigation();
             _save = loaded;
             _path = Path.GetFullPath(path);
             _protect = _path;
@@ -421,10 +464,8 @@ public partial class MainWindow : Window
             _session.Bind(loaded, startWorld?.World, _path);
 
             string baseName = loaded.HeaderString("baseName") ?? Path.GetFileNameWithoutExtension(path);
-            ColonySummary.Text = $"{baseName}  •  Build {loaded.BuildVersion}  •  {loaded.Body.Groups.Sum(g => g.Objects.Count):N0} objects";
-            DlcBadge.Text = _session.ActiveDlcs.Count == 0
-                ? "Base Game"
-                : "DLCs: " + string.Join(", ", _session.ActiveDlcs.OrderBy(d => d));
+            DlcBadge.Text = _session.ActiveDlcs.Count == 0 ? "Base game" : $"{_session.ActiveDlcs.Count} active DLC";
+            DlcBadge.ToolTip = string.Join("\n", _session.ActiveDlcs.Order());
             _baseTitle = $"{baseName} — Oni Studio";
             Title = _baseTitle;
             UpdateDirtyIndicator();
@@ -437,6 +478,7 @@ public partial class MainWindow : Window
         finally
         {
             _opening = false;
+            IsEnabled = true;
         }
     }
 
@@ -467,7 +509,25 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (_opening || _writing) return;
+        if (Finder.IsVisible)
+        {
+            if (e.Key == Key.Escape) CloseFinder();
+            else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) FindClick(this, e);
+            else if (e.Key == Key.Enter && e.OriginalSource is not Button) RunResult();
+            else if (e.Key is Key.Up or Key.Down && FindResults.Items.Count != 0)
+            {
+                FindResults.SelectedIndex = Math.Clamp(FindResults.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, FindResults.Items.Count - 1);
+                FindResults.ScrollIntoView(FindResults.SelectedItem);
+            }
+            else return;
+            e.Handled = true;
+            return;
+        }
+        if (HandleNavigationKey(e)) { e.Handled = true; return; }
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+        if (e.Key == Key.K) { FindClick(this, new RoutedEventArgs()); e.Handled = true; return; }
+        if (e.Key == Key.D && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { ReviewClick(this, new RoutedEventArgs()); e.Handled = true; return; }
         if (e.Key == Key.S)
         {
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) SaveClick(this, new RoutedEventArgs());

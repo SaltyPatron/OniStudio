@@ -121,7 +121,7 @@ public sealed class GameAssemblies
         return candidates.FirstOrDefault(path => File.Exists(Path.Combine(path, "OxygenNotIncluded.exe")));
     }
 
-    private static IEnumerable<string> FindSteamRoots()
+    internal static IEnumerable<string> FindSteamRoots()
     {
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

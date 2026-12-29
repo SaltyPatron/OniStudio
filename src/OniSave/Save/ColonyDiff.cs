@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using OniSave.Format;
 using OniSave.Sim;
+using OniSave.Studio;
 
 namespace OniSave.Save;
 
@@ -47,6 +48,7 @@ public static class ColonyDiff
             lines.Add("Templates " + older.Templates.Templates.Count + " -> " + newer.Templates.Templates.Count + ".");
         }
 
+        ScheduleSummaryLines(older, newer, lines);
         Dictionary<int, (string Prefab, GameObjectRecord Object)> before = Index(older);
         Dictionary<int, (string Prefab, GameObjectRecord Object)> after = Index(newer);
         var prefabs = new SortedSet<string>(StringComparer.Ordinal);
@@ -60,11 +62,13 @@ public static class ColonyDiff
             prefabs.Add(prefab);
         }
 
+        var oldGroups = before.ToLookup(p => p.Value.Prefab, StringComparer.Ordinal);
+        var newGroups = after.ToLookup(p => p.Value.Prefab, StringComparer.Ordinal);
         var countLines = new List<(int Delta, string Text)>();
         foreach (string prefab in prefabs)
         {
-            int oldCount = before.Values.Count(item => item.Prefab == prefab);
-            int newCount = after.Values.Count(item => item.Prefab == prefab);
+            int oldCount = oldGroups[prefab].Count();
+            int newCount = newGroups[prefab].Count();
             if (oldCount != newCount)
             {
                 countLines.Add((Math.Abs(newCount - oldCount), prefab + " " + oldCount + " -> " + newCount));
@@ -85,7 +89,9 @@ public static class ColonyDiff
         {
             (string prefab, GameObjectRecord left) = before[id];
             (_, GameObjectRecord right) = after[id];
-            if (prefab != "Minion")
+            if (prefab != after[id].Prefab)
+                lines.Add($"Instance {id} changed from {prefab} to {after[id].Prefab}.");
+            if (prefab is not ("Minion" or "BionicMinion"))
             {
                 continue;
             }
@@ -102,7 +108,7 @@ public static class ColonyDiff
         {
             (string prefab, GameObjectRecord left) = before[id];
             (_, GameObjectRecord right) = after[id];
-            if (prefab == "Minion" || !Moved(left, right))
+            if (prefab is "Minion" or "BionicMinion" || !Moved(left, right))
             {
                 continue;
             }
@@ -123,8 +129,8 @@ public static class ColonyDiff
         var objectLines = new List<string>();
         foreach (string prefab in prefabs)
         {
-            List<GameObjectRecord> removed = before.Where(pair => pair.Value.Prefab == prefab && !after.ContainsKey(pair.Key)).Select(pair => pair.Value.Object).ToList();
-            List<GameObjectRecord> added = after.Where(pair => pair.Value.Prefab == prefab && !before.ContainsKey(pair.Key)).Select(pair => pair.Value.Object).ToList();
+            List<GameObjectRecord> removed = oldGroups[prefab].Where(pair => !after.ContainsKey(pair.Key)).Select(pair => pair.Value.Object).ToList();
+            List<GameObjectRecord> added = newGroups[prefab].Where(pair => !before.ContainsKey(pair.Key)).Select(pair => pair.Value.Object).ToList();
             if (removed.Count == 0 && added.Count == 0)
             {
                 continue;
@@ -155,6 +161,29 @@ public static class ColonyDiff
 
         SimSummary(older, newer, lines);
         return lines;
+    }
+
+    private static void ScheduleSummaryLines(ColonySave older, ColonySave newer, List<string> lines)
+    {
+        var before = ScheduleService.GetSchedules(older);
+        var after = ScheduleService.GetSchedules(newer);
+        if (before.Count != after.Count) lines.Add($"Schedules {before.Count} → {after.Count}.");
+        int oldOn = before.Count(s => s.AlarmEnabled == true);
+        int newOn = after.Count(s => s.AlarmEnabled == true);
+        if (oldOn != newOn) lines.Add($"Shift alarms enabled {oldOn} → {newOn}.");
+
+        // Compare by position only when the names still match. A rebuild or
+        // deletion can put an unrelated schedule at the same index.
+        for (int i = 0; i < Math.Min(before.Count, after.Count); i++)
+        {
+            var a = before[i];
+            var b = after[i];
+            if (a.Name != b.Name) continue;
+            if (a.AlarmEnabled != b.AlarmEnabled && a.AlarmEnabled.HasValue && b.AlarmEnabled.HasValue)
+                lines.Add($"Shift {i + 1} ({b.Name}) · alarm {(b.AlarmEnabled.Value ? "enabled" : "muted")}.");
+            if (!a.Blocks.SequenceEqual(b.Blocks))
+                lines.Add($"Shift {i + 1} ({b.Name}) · timetable changed.");
+        }
     }
 
     private static string? MinionSentence(GameObjectRecord left, GameObjectRecord right)
@@ -223,38 +252,50 @@ public static class ColonyDiff
             return;
         }
 
+        if (before.HasDisease != after.HasDisease) lines.Add("Disease layer presence changed.");
+        if (before.HasBackwall != after.HasBackwall) lines.Add("Backwall layer presence changed.");
+
+        const int block = 256;
+        const int partition = block * 128;
         int cells = before.CellCount;
-        int elementChanges = 0;
-        int other = 0;
-        var shifts = new Dictionary<long, int>();
-        for (int i = 0; i < cells; i++)
+        var chunks = new (Dictionary<long, int> Changes, int Other, int Germs, int Walls)[(cells + partition - 1) / partition];
+        Parallel.For(0, chunks.Length, part =>
         {
-            int from = before.Element(i);
-            int to = after.Element(i);
-            if (from != to)
+            int end = Math.Min(cells, (part + 1) * partition);
+            var counts = new Dictionary<long, int>();
+            int drift = 0, germs = 0, walls = 0;
+            for (int start = part * partition; start < end; start += block)
             {
-                elementChanges++;
-                long key = ((long)from << 32) | (uint)to;
-                shifts[key] = shifts.GetValueOrDefault(key) + 1;
-                continue;
+                int stop = Math.Min(start + block, end);
+                if (before.EqualRange(after, start, stop - start)) continue;
+                for (int i = start; i < stop; i++)
+                {
+                    int from = before.Element(i), to = after.Element(i);
+                    if (from != to)
+                    {
+                        long key = ((long)from << 32) | (uint)to;
+                        counts[key] = counts.GetValueOrDefault(key) + 1;
+                    }
+                    else if (!before.Bytes.AsSpan(SimGrid.HeaderSize + i * SimGrid.CellSize, SimGrid.CellSize)
+                        .SequenceEqual(after.Bytes.AsSpan(SimGrid.HeaderSize + i * SimGrid.CellSize, SimGrid.CellSize))) drift++;
+                    if (before.TryDisease(i, out int a, out int ac) && after.TryDisease(i, out int b, out int bc)
+                        && (a != b || ac != bc)) germs++;
+                    if (before.HasBackwall && after.HasBackwall && (before.Tail(i, 0) != after.Tail(i, 0)
+                        || before.Tail(i, 1) != after.Tail(i, 1) || before.Tail(i, 2) != after.Tail(i, 2))) walls++;
+                }
             }
-
-            bool disease = false;
-            if (before.HasDisease && after.HasDisease
-                && before.TryDisease(i, out int oldHash, out int oldCount)
-                && after.TryDisease(i, out int newHash, out int newCount))
-            {
-                disease = oldHash != newHash || oldCount != newCount;
-            }
-
-            if (before.Temperature(i) != after.Temperature(i)
-                || before.Mass(i) != after.Mass(i)
-                || before.Radiation(i) != after.Radiation(i)
-                || disease)
-            {
-                other++;
-            }
-        }
+            chunks[part] = (counts, drift, germs, walls);
+        });
+        var shifts = new Dictionary<long, int>();
+        foreach (var chunk in chunks)
+            foreach (var pair in chunk.Changes)
+                shifts[pair.Key] = shifts.GetValueOrDefault(pair.Key) + pair.Value;
+        int elementChanges = shifts.Values.Sum();
+        int other = chunks.Sum(c => c.Other);
+        int diseases = chunks.Sum(c => c.Germs);
+        int backwalls = chunks.Sum(c => c.Walls);
+        if (diseases != 0) lines.Add($"{diseases:N0} cells changed germs.");
+        if (backwalls != 0) lines.Add($"{backwalls:N0} backwalls changed.");
 
         if (elementChanges == 0)
         {
@@ -271,7 +312,7 @@ public static class ColonyDiff
 
         if (other > 0)
         {
-            lines.Add(other.ToString("N0", CultureInfo.InvariantCulture) + " cells changed temperature, mass, or radiation only.");
+            lines.Add(other.ToString("N0", CultureInfo.InvariantCulture) + " cells retained their element but changed temperature, mass or radiation.");
         }
     }
 
@@ -282,6 +323,13 @@ public static class ColonyDiff
         {
             foreach (GameObjectRecord obj in group.Objects)
             {
+                foreach (var c in obj.Components)
+                    if (c.TypeName == "Storage" && c.Body is KObj storage && save.TryBindStorage(storage, out var items))
+                        foreach (var item in items)
+                        {
+                            int storedId = InstanceId(item.Object);
+                            if (storedId != 0) map[storedId] = (item.Tag, item.Object);
+                        }
                 int id = InstanceId(obj);
                 if (id != 0)
                 {

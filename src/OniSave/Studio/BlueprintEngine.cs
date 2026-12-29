@@ -35,6 +35,9 @@ public sealed class BlueprintCell
     public float? FixedTempK { get; set; }
 
     public bool HasBackwall { get; set; }
+    public string? BackwallElement { get; set; }
+    public float? BackwallMass { get; set; }
+    public float? BackwallTemperature { get; set; }
 }
 
 public sealed class BlueprintBuilding
@@ -55,7 +58,7 @@ public sealed class BlueprintBuilding
 
     public float MassKg { get; set; } = 200f;
 
-    /// <summary>ONI Orientation enum: 0=Neutral, 1=R90, 2=R180, 3=R270, 4=FlipH, 5=FlipV.</summary>
+    /// <summary>ONI Orientation enum: 0=Neutral, 1=R90, 2=R180, 3=R270, 5=FlipH, 6=FlipV.</summary>
     public int Orientation { get; set; }
 
     /// <summary>UtilityConnections bitmask for pipes/wires: 1=Left, 2=Right, 4=Up, 8=Down.</summary>
@@ -243,6 +246,9 @@ public static class BlueprintEngine
                 MassKg = c.MassKg,
                 FixedTempK = c.FixedTempK,
                 HasBackwall = c.HasBackwall,
+                BackwallElement = c.BackwallElement,
+                BackwallMass = c.BackwallMass,
+                BackwallTemperature = c.BackwallTemperature,
             });
         }
 
@@ -251,8 +257,8 @@ public static class BlueprintEngine
             int bx = flipX ? Math.Clamp(src.Width - b.Width - b.X, 0, Math.Max(0, src.Width - 1)) : b.X;
             int by = flipY ? Math.Clamp(src.Height - b.Height - b.Y, 0, Math.Max(0, src.Height - 1)) : b.Y;
             int orient = b.Orientation;
-            if (flipX && orient == 0) orient = 4; // FlipH
-            else if (flipX && orient == 4) orient = 0;
+            if (flipX) orient = orient switch { 0 => 5, 5 => 0, 6 => 2, 2 => 6, 1 => 3, 3 => 1, _ => orient };
+            if (flipY) orient = orient switch { 0 => 6, 6 => 0, 5 => 2, 2 => 5, 1 => 3, 3 => 1, _ => orient };
 
             copy.Buildings.Add(new BlueprintBuilding
             {
@@ -338,36 +344,52 @@ public static class BlueprintEngine
                     MassKg = b.Mass,
                     FixedTempK = b.Temperature > 0.1f ? b.Temperature : null,
                     HasBackwall = bw,
+                    BackwallElement = bw ? elements.NameOf(grid.Tail(simIdx, 0)) : null,
+                    BackwallMass = bw ? grid.TailSingle(simIdx, 1) : null,
+                    BackwallTemperature = bw ? grid.TailSingle(simIdx, 2) : null,
                 });
             }
         }
 
-        int worldLeft = ox + left;
-        int worldRight = ox + right;
-        int worldBottom = oy + bottom;
-        int worldTop = oy + top;
+        var catalog = GameCatalog.Load();
 
         foreach (PrefabGroup group in save.Body.Groups)
         {
             foreach (GameObjectRecord obj in group.Objects)
             {
                 if (SaveContext.FindComponent(obj, "BuildingComplete") == null) continue;
-                int bx = (int)Math.Floor(obj.X);
-                int by = (int)Math.Floor(obj.Y);
-                if (bx < worldLeft || bx > worldRight || by < worldBottom || by > worldTop) continue;
+                var box = TileBounds.For(catalog, world, group.Name, obj);
+                // Include complete footprints only. Clipping a building changes its anchor on paste.
+                if (box.Left < left || box.Right > right || box.Bottom < bottom || box.Top > top) continue;
 
                 (int elemHash, float mass, _) = InventoryService.ReadPrimaryElement(obj);
                 int orient = (SaveContext.FindComponent(obj, "Rotatable")?.Find("orientation") as KEnum)?.Value ?? 0;
                 int conn = (SaveContext.FindComponent(obj, "KAnimGraphTileVisualizer")?.Find("_connections") as KEnum)?.Value ?? 0;
                 bool isSolidTile = group.Name is "Tile" or "InsulationTile" or "BunkerTile" or "GlassTile" or "CarpetTile" or "MetalTile" or "PlasticTile";
 
+                var valve = SaveContext.FindComponent(obj, "ValveBase");
+                string? sensor = group.Name switch
+                {
+                    "LogicPressureSensorGas" or "LogicPressureSensorLiquid" or "LogicTemperatureSensor"
+                        or "LiquidConduitTemperatureSensor" or "GasConduitTemperatureSensor" => Sensor(group.Name),
+                    _ => null
+                };
+                var settings = sensor == null ? null : SaveContext.FindComponent(obj, sensor);
+                bool thermo = sensor == "LogicTemperatureSensor";
+                var threshold = settings?.Find(thermo ? "thresholdTemperature" : "threshold") as KReal;
+                var direction = settings?.Find(thermo ? "activateOnWarmerThan" : "activateAboveThreshold") as KBool;
                 bp.Buildings.Add(new BlueprintBuilding
                 {
                     PrefabId = group.Name,
-                    X = bx - worldLeft,
-                    Y = by - worldBottom,
+                    X = box.Left - left,
+                    Y = box.Bottom - bottom,
+                    Width = box.Width,
+                    Height = box.Height,
                     MaterialRole = BlueprintElementRole.Fixed,
-                    FixedMaterial = elemHash != 0 ? elements.NameOf(elemHash) : "SandStone",
+                    FixedMaterial = elements.NameOf(elemHash),
+                    ValveFlowKgPerSec = (float?)(valve?.Find("desiredFlow") as KReal)?.Value,
+                    Threshold = (float?)threshold?.Value * (sensor == "LogicPressureSensor" ? 1000f : 1f),
+                    ActivateAboveThreshold = direction?.Value,
                     MassKg = Math.Max(1f, mass),
                     Orientation = orient,
                     Connections = conn,
@@ -389,9 +411,71 @@ public static class BlueprintEngine
         int originLocalY,
         BlueprintMaterialProfile profile,
         bool flipX = false,
-        bool flipY = false)
+        bool flipY = false,
+        Action<MapCheckpoint>? remember = null)
     {
-        ColonyBlueprint bp = Transform(blueprint, flipX, flipY);
+        if (blueprint.SchemaVersion != 1 || blueprint.Width <= 0 || blueprint.Height <= 0 ||
+            originLocalX < 0 || originLocalY < 0 || originLocalX > world.Width - blueprint.Width ||
+            originLocalY > world.Height - blueprint.Height)
+            throw new InvalidDataException("The entire blueprint must fit inside this asteroid and use schema 1.");
+        void Check(int x, int y, int w = 1, int h = 1)
+        {
+            if (w <= 0 || h <= 0 || x < 0 || y < 0 || x > blueprint.Width - w || y > blueprint.Height - h)
+                throw new InvalidDataException($"Out-of-bounds blueprint part at ({x}, {y}).");
+        }
+        var required = new HashSet<string> { "KPrefabID", "Tag", "PrimaryElement", "HashedString", "BuildingComplete" };
+        foreach (var c in blueprint.Cells)
+        {
+            Check(c.X, c.Y);
+            if (c.HasBackwall && !grid.HasBackwall) throw new InvalidDataException("This world has no backwall layer.");
+        }
+        foreach (var b in blueprint.Buildings)
+        {
+            Check(b.X, b.Y, b.Width, b.Height);
+            if (b.PrefabId == "LogicPressureSensor")
+                throw new InvalidDataException("Choose LogicPressureSensorGas or LogicPressureSensorLiquid for this legacy blueprint.");
+            if (string.IsNullOrWhiteSpace(b.PrefabId) || b.Orientation is < 0 or 4 or > 6 || b.Connections is < 0 or > 15)
+                throw new InvalidDataException("Invalid building ID, rotation or connections.");
+        }
+        foreach (var packet in blueprint.ConduitPackets) Check(packet.X, packet.Y);
+        var bp = Transform(blueprint, flipX, flipY);
+        foreach (var b in bp.Buildings)
+        {
+            if (b.Orientation != 0) required.Add("Rotatable");
+            if (b.Connections != 0) required.Add("KAnimGraphTileVisualizer");
+            if (b.ValveFlowKgPerSec.HasValue) required.Add("ValveBase");
+            if (b.Threshold.HasValue) required.Add(Sensor(b.PrefabId));
+        }
+        if (bp.ConduitPackets.Count > 0) required.Add("ConduitFlow+SerializedContents");
+        var before = new MapCheckpoint(grid, save);
+        try
+        {
+            InstalledTemplates.Ensure(save.Templates, required);
+            var result = StampCore(save, world, grid, elements, bp, originLocalX, originLocalY, profile);
+            if (result.BuildingsPlaced != bp.Buildings.Count || result.ConduitPacketsPrimed != bp.ConduitPackets.Count)
+                throw new InvalidDataException("Incomplete blueprint placement. Check the conduit schema.");
+            remember?.Invoke(before);
+            return result;
+        }
+        catch
+        {
+            before.Restore();
+            throw;
+        }
+    }
+
+    private static string Sensor(string id) => id switch
+    {
+        "LogicPressureSensorGas" or "LogicPressureSensorLiquid" => "LogicPressureSensor",
+        "LogicTemperatureSensor" => "LogicTemperatureSensor",
+        "LiquidConduitTemperatureSensor" or "GasConduitTemperatureSensor" => "ConduitTemperatureSensor",
+        _ => throw new InvalidDataException($"Unknown threshold schema for {id}.")
+    };
+
+    private static BlueprintStampResult StampCore(ColonySave save, ColonyWorld world, SimGrid grid,
+        ElementCatalog elements, ColonyBlueprint bp, int originLocalX, int originLocalY, BlueprintMaterialProfile profile)
+    {
+        static int Unknown(string id) => throw new InvalidDataException($"Unknown ONI material {id}.");
         int worldOriginX = ColonyWorlds.WorldOriginX(world);
         int worldOriginY = ColonyWorlds.WorldOriginY(world);
         int cellsWritten = 0;
@@ -406,7 +490,7 @@ public static class BlueprintEngine
             if ((uint)lx >= (uint)world.Width || (uint)ly >= (uint)world.Height) continue;
 
             string elemName = ResolveElementName(cell.Role, cell.Element, profile);
-            int hash = elements.TryGet(elemName, out ElementMember em) ? em.Hash : ElementNames.Sdbm(elemName);
+            int hash = elements.TryGet(elemName, out ElementMember em) ? em.Hash : Unknown(elemName);
             bool isVac = elemName.Equals("Vacuum", StringComparison.OrdinalIgnoreCase) || elemName.Equals("Void", StringComparison.OrdinalIgnoreCase);
             float tempK = isVac
                 ? 0f
@@ -421,10 +505,10 @@ public static class BlueprintEngine
                 if (cell.HasBackwall && grid.HasBackwall)
                 {
                     int simIdx = grid.Index(world.SimX + lx, world.SimY + ly);
-                    int bwHash = elements.TryGet(profile.Insulation, out ElementMember bwEm)
-                        ? bwEm.Hash
-                        : ElementNames.Sdbm(profile.Insulation);
-                    grid.SetBackwall(simIdx, bwHash, 100f, ElementThermalPhysics.RoomTempK);
+                    string wall = cell.BackwallElement ?? profile.Insulation;
+                    int bwHash = elements.TryGet(wall, out ElementMember bwEm) ? bwEm.Hash : Unknown(wall);
+                    grid.SetBackwall(simIdx, bwHash, cell.BackwallMass ?? 100f,
+                        cell.BackwallTemperature ?? ElementThermalPhysics.RoomTempK);
                 }
             }
         }
@@ -438,11 +522,16 @@ public static class BlueprintEngine
             if ((uint)lx >= (uint)world.Width || (uint)ly >= (uint)world.Height) continue;
 
             string matName = ResolveElementName(b.MaterialRole, b.FixedMaterial, profile);
-            int matHash = elements.TryGet(matName, out ElementMember matEm) ? matEm.Hash : ElementNames.Sdbm(matName);
+            int matHash = elements.TryGet(matName, out ElementMember matEm) ? matEm.Hash : Unknown(matName);
             float tempK = matEm != null ? ElementThermalPhysics.ComputeStableTemperatureK(matEm) : ElementThermalPhysics.RoomTempK;
 
-            float wx = worldOriginX + lx + 0.5f;
-            float wy = worldOriginY + ly;
+            // Blueprint coordinates describe the lower-left footprint, ONI stores the anchor.
+            bool turned = b.Orientation is 1 or 3;
+            var bounds = TileBounds.Relative(turned ? b.Height : b.Width, turned ? b.Width : b.Height, b.Orientation);
+            int anchorX = worldOriginX + lx - bounds.Left;
+            int anchorY = worldOriginY + ly - bounds.Bottom;
+            float wx = anchorX + 0.5f;
+            float wy = anchorY + 0.01f;
 
             if (b.WriteSolidCell)
             {
@@ -460,10 +549,9 @@ public static class BlueprintEngine
                 save.Body.Groups.Add(group);
             }
 
-            // Avoid stacking duplicate identical prefabs on the exact same tile
-            group.Objects.RemoveAll(existing =>
-                (int)Math.Floor(existing.X) == worldOriginX + lx
-                && (int)Math.Floor(existing.Y) == worldOriginY + ly);
+            if (group.Objects.Any(existing => (int)Math.Floor(existing.X) == anchorX
+                && (int)Math.Floor(existing.Y) == anchorY))
+                throw new InvalidDataException($"{group.Name} already occupies ({lx}, {ly}).");
             group.Objects.Add(obj);
             buildingsPlaced++;
         }
@@ -479,7 +567,7 @@ public static class BlueprintEngine
                 if ((uint)lx >= (uint)world.Width || (uint)ly >= (uint)world.Height) continue;
 
                 string elemName = ResolveElementName(pkt.ElementRole, pkt.FixedElement, profile);
-                int elemHash = elements.TryGet(elemName, out ElementMember em) ? em.Hash : ElementNames.Sdbm(elemName);
+                int elemHash = elements.TryGet(elemName, out ElementMember em) ? em.Hash : Unknown(elemName);
                 float tempK = pkt.FixedTempK is > 0.1f
                     ? pkt.FixedTempK.Value
                     : (em != null ? ElementThermalPhysics.ComputeStableTemperatureK(em) : ElementThermalPhysics.RoomTempK);
@@ -492,8 +580,6 @@ public static class BlueprintEngine
             }
         }
 
-        // Reveal the stamped area so the player sees it immediately on load
-        WorldMaintenanceService.RevealCellsAround(save, worldOriginX + originLocalX + (bp.Width / 2), worldOriginY + originLocalY + (bp.Height / 2), Math.Max(bp.Width, bp.Height) / 2 + 4);
         return new BlueprintStampResult(cellsWritten, buildingsPlaced, packetsPrimed);
     }
 
@@ -505,69 +591,43 @@ public static class BlueprintEngine
         float worldX,
         float worldY)
     {
-        // Prefer cloning an existing instance of this exact prefab from the save when available
-        PrefabGroup? exactGroup = save.Body.Groups.FirstOrDefault(g => g.Name.Equals(spec.PrefabId, StringComparison.Ordinal) && g.Objects.Count > 0);
-        GameObjectRecord record;
-        if (exactGroup != null)
+        var record = new GameObjectRecord
         {
-            record = save.CopyObject(exactGroup.Objects[0], newId: true);
-            record.X = worldX;
-            record.Y = worldY;
-        }
-        else
+            X = worldX,
+            Y = worldY,
+            Z = -20f,
+            RotationW = 1f,
+            ScaleX = 1f,
+            ScaleY = 1f,
+            ScaleZ = 1f,
+            Flag = 1,
+        };
+
+        AddTemplateComponent(save, record, "KPrefabID", obj =>
         {
-            record = new GameObjectRecord
-            {
-                X = worldX,
-                Y = worldY,
-                Z = -20f,
-                RotationW = 1f,
-                ScaleX = 1f,
-                ScaleY = 1f,
-                ScaleZ = 1f,
-                Flag = 1,
-            };
-
-            AddTemplateComponent(save, record, "KPrefabID", obj =>
-            {
-                if (obj.Find("InstanceID") is KNumber idNum) idNum.Bits = unchecked((uint)SaveContext.AllocateInstanceId(save));
-            });
-            AddTemplateComponent(save, record, "PrimaryElement");
-            AddTemplateComponent(save, record, "BuildingComplete", obj =>
-            {
-                if (obj.Find("creationTime") is KReal ct) ct.Value = 1f;
-            });
-            if (spec.Orientation != 0)
-            {
-                AddTemplateComponent(save, record, "Rotatable");
-            }
-
-            if (spec.Connections != 0)
-            {
-                AddTemplateComponent(save, record, "KAnimGraphTileVisualizer");
-            }
-
-            if (spec.ValveFlowKgPerSec.HasValue)
-            {
-                AddTemplateComponent(save, record, "ValveBase");
-            }
-
-            if (spec.Threshold.HasValue)
-            {
-                if (spec.PrefabId.Contains("Pressure", StringComparison.OrdinalIgnoreCase))
-                {
-                    AddTemplateComponent(save, record, "LogicPressureSensor");
-                }
-                else if (spec.PrefabId.Contains("ConduitTemperature", StringComparison.OrdinalIgnoreCase))
-                {
-                    AddTemplateComponent(save, record, "ConduitTemperatureSensor");
-                }
-                else if (spec.PrefabId.Contains("Temperature", StringComparison.OrdinalIgnoreCase))
-                {
-                    AddTemplateComponent(save, record, "LogicTemperatureSensor");
-                }
-            }
+            if (obj.Find("InstanceID") is KNumber idNum) idNum.Bits = unchecked((uint)SaveContext.AllocateInstanceId(save));
+        });
+        AddTemplateComponent(save, record, "PrimaryElement");
+        AddTemplateComponent(save, record, "BuildingComplete", obj =>
+        {
+            if (obj.Find("creationTime") is KReal ct) ct.Value = 1f;
+        });
+        if (spec.Orientation != 0)
+        {
+            AddTemplateComponent(save, record, "Rotatable");
         }
+
+        if (spec.Connections != 0)
+        {
+            AddTemplateComponent(save, record, "KAnimGraphTileVisualizer");
+        }
+
+        if (spec.ValveFlowKgPerSec.HasValue)
+        {
+            AddTemplateComponent(save, record, "ValveBase");
+        }
+
+        if (spec.Threshold.HasValue) AddTemplateComponent(save, record, Sensor(spec.PrefabId));
 
         InventoryService.WritePrimaryElement(record, materialHash, Math.Max(1f, spec.MassKg), tempK, clearDisease: true);
 
@@ -589,12 +649,13 @@ public static class BlueprintEngine
 
         if (spec.Threshold is float thr)
         {
-            foreach (ComponentRecord comp in record.Components)
-            {
-                if (comp.Body is not KObj co) continue;
-                if (co.Find("threshold") is KReal tr) tr.Value = thr;
-                if (spec.ActivateAboveThreshold is bool above && co.Find("activateAboveThreshold") is KBool ab) ab.Value = above;
-            }
+            string sensor = Sensor(spec.PrefabId);
+            var component = SaveContext.FindComponent(record, sensor)!;
+            bool thermo = sensor == "LogicTemperatureSensor";
+            var value = (KReal)component.Find(thermo ? "thresholdTemperature" : "threshold")!;
+            value.Value = sensor == "LogicPressureSensor" ? thr / 1000f : thr;
+            if (spec.ActivateAboveThreshold is bool above)
+                ((KBool)component.Find(thermo ? "activateOnWarmerThan" : "activateAboveThreshold")!).Value = above;
         }
 
         return record;
@@ -602,13 +663,9 @@ public static class BlueprintEngine
 
     private static void AddTemplateComponent(ColonySave save, GameObjectRecord record, string templateName, Action<KObj>? configure = null)
     {
-        if (!save.Templates.TryGet(templateName, out _)) return;
-        var node = new TypeNode { Info = (byte)SerializationKind.UserDefined, Name = templateName };
-        if (ValueBlank.TryCreate(node, save.Templates, out KValue val) && val is KObj obj)
-        {
-            configure?.Invoke(obj);
-            record.Components.Add(new ComponentRecord { TypeName = templateName, Body = obj });
-        }
+        var obj = InstalledTemplates.Create(save.Templates, templateName);
+        configure?.Invoke(obj);
+        record.Components.Add(new ComponentRecord { TypeName = templateName, Body = obj });
     }
 
     private static bool InjectConduitPacket(ColonySave save, bool isLiquid, int cellIndex, int elementHash, float massKg, float tempK)
@@ -655,6 +712,7 @@ public static class BlueprintEngine
             verMember.Value = seq;
         }
 
+        if (indices.Count != seq.Items.Count) throw new SaveFormatException("Mismatched conduit indices and contents.");
         // Replace existing packet on the same cell if present, otherwise append
         int existingAt = indices.IndexOf(cellIndex);
         if (existingAt >= 0 && existingAt < seq.Items.Count)

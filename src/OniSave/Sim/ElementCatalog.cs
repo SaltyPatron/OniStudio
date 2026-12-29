@@ -148,20 +148,25 @@ public sealed class ElementCatalog
     private static ElementCatalog ReadInstall(string? install)
     {
         var members = new Dictionary<int, ElementMember>();
+        var hashes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         if (install != null)
         {
+            Type simHashes = GameAssemblies.Load(install).Require("SimHashes");
+            foreach (string name in Enum.GetNames(simHashes))
+                hashes[name] = Convert.ToInt32(Enum.Parse(simHashes, name));
+
             string directory = Path.Combine(install, "OxygenNotIncluded_Data", "StreamingAssets", "elements");
             foreach (string file in new[] { "solid.yaml", "liquid.yaml", "gas.yaml", "special.yaml" })
             {
                 string path = Path.Combine(directory, file);
                 if (File.Exists(path))
                 {
-                    ReadFile(path, members);
+                    ReadFile(path, members, hashes);
                 }
             }
         }
 
-        foreach ((int hash, string name) in ElementNames.Hashes)
+        foreach ((string name, int hash) in hashes)
         {
             if (!members.ContainsKey(hash))
             {
@@ -206,7 +211,7 @@ public sealed class ElementCatalog
 
     public string NameOf(int hash)
     {
-        return _byHash.TryGetValue(hash, out ElementMember? member) ? member.Name : ElementNames.NameOf(hash);
+        return _byHash.TryGetValue(hash, out ElementMember? member) ? member.Name : hash.ToString("X8");
     }
 
     public string KindOf(int hash)
@@ -276,18 +281,7 @@ public sealed class ElementCatalog
 
     public bool TryGet(string name, out ElementMember member)
     {
-        if (_byName.TryGetValue(name, out member!))
-        {
-            return true;
-        }
-
-        if (ElementNames.TryGetHash(name, out int hash) && _byHash.TryGetValue(hash, out member!))
-        {
-            return true;
-        }
-
-        member = null!;
-        return false;
+        return _byName.TryGetValue(name, out member!);
     }
 
     /// <summary>
@@ -298,7 +292,7 @@ public sealed class ElementCatalog
         return ElementNames.TryGetHash(name, out int hash) && hash == ElementNames.Sdbm(name);
     }
 
-    private static void ReadFile(string path, Dictionary<int, ElementMember> members)
+    private static void ReadFile(string path, Dictionary<int, ElementMember> members, Dictionary<string, int> hashes)
     {
         string? name = null;
         string category = "";
@@ -377,7 +371,7 @@ public sealed class ElementCatalog
             else if (name != null && line.StartsWith("state:", StringComparison.Ordinal))
             {
                 string state = Token(line);
-                int hash = ElementNames.Sdbm(name);
+                int hash = hashes.TryGetValue(name, out int known) ? known : ElementNames.Sdbm(name);
                 bool isVac = state == "Vacuum" || name is "Vacuum" or "Void" or "COMPOSITION";
                 float resolvedMass;
                 if (isVac)

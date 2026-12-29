@@ -12,6 +12,8 @@ namespace OniStudio.Controls;
 /// </summary>
 public sealed class ScheduleTimelineControl : Border
 {
+    public CheckBox AlarmToggle { get; } = new() { Content = "Alarm", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0) };
+
     public ScheduleTimelineControl(
         ScheduleSummary schedule,
         Func<string> activeBrushGroup,
@@ -19,7 +21,8 @@ public sealed class ScheduleTimelineControl : Border
         Action<string>? onRenamed = null,
         IReadOnlyList<(int InstanceId, string Name)>? allDuplicants = null,
         Action<int>? onAssignDuplicant = null,
-        Action? onDelete = null)
+        Action? onDelete = null,
+        Action<bool>? onAlarmChanged = null)
     {
         SetResourceReference(BackgroundProperty, "App.Inset");
         SetResourceReference(BorderBrushProperty, "App.Line");
@@ -32,7 +35,6 @@ public sealed class ScheduleTimelineControl : Border
 
         var topRow = new Grid();
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(225) });
-        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Left: Editable name + Bionic badge
@@ -85,9 +87,9 @@ public sealed class ScheduleTimelineControl : Border
         topRow.Children.Add(nameStack);
 
         // Middle: Interactive 24-hour paintable block strip
-        var bar = new StackPanel
+        var bar = new System.Windows.Controls.Primitives.UniformGrid
         {
-            Orientation = Orientation.Horizontal,
+            Columns = 24,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 14, 0),
         };
@@ -95,23 +97,27 @@ public sealed class ScheduleTimelineControl : Border
         {
             int hour = h;
             string group = schedule.Blocks[h];
+            string tip = (schedule.Blocks.Count > 24 ? $"Cycle {hour / 24 + 1} · " : "") + $"{hour % 24:D2}:00";
             var cell = new Border
             {
-                Width = 16,
                 Height = 22,
-                Margin = new Thickness(0, 0, 2, 0),
+                Margin = new Thickness(0, 1, 2, 1),
                 CornerRadius = new CornerRadius(3),
                 Background = BrushFor(group),
+                Child = new TextBlock { Text = hour % 6 == 0 ? (hour % 24).ToString("00") : "", FontSize = 10, FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                 Cursor = Cursors.Hand,
-                ToolTip = $"Hour {h:D2}:00 — {FriendlyName(group)} (click or drag to paint)",
+                ToolTip = $"{tip} · {FriendlyName(group)} (click or drag to paint)",
             };
 
             void PaintCell()
             {
                 string next = activeBrushGroup();
-                cell.Background = BrushFor(next);
-                cell.ToolTip = $"Hour {hour:D2}:00 — {FriendlyName(next)} (click or drag to paint)";
+                if (schedule.Blocks[hour] == next) return;
                 onBlockPainted(hour, next);
+                schedule.Blocks[hour] = next;
+                cell.Background = BrushFor(next);
+                cell.ToolTip = $"{tip} · {FriendlyName(next)} (click or drag to paint)";
             }
 
             cell.MouseLeftButtonDown += (_, e) =>
@@ -134,7 +140,7 @@ public sealed class ScheduleTimelineControl : Border
         topRow.Children.Add(bar);
 
         // Right: Assign Duplicant picker + Delete button
-        var rightDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        var rightDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) };
         if (onDelete != null)
         {
             var delBtn = new Button { Content = "Delete", Style = (Style)Application.Current.FindResource("DangerButton"), Padding = new Thickness(8, 2, 8, 2), FontSize = 11, Margin = new Thickness(6, 0, 0, 0) };
@@ -171,6 +177,24 @@ public sealed class ScheduleTimelineControl : Border
             }
         }
 
+        AlarmToggle.IsChecked = schedule.AlarmEnabled;
+        AlarmToggle.IsEnabled = schedule.AlarmEnabled.HasValue && onAlarmChanged != null;
+        AlarmToggle.ToolTip = schedule.AlarmEnabled.HasValue
+            ? "Play this shift's sound when entering or leaving a Work block. The timetable stays the same."
+            : "This save has no alarm flag for this shift.";
+        ToolTipService.SetShowOnDisabled(AlarmToggle, true);
+        System.Windows.Automation.AutomationProperties.SetName(AlarmToggle, $"Alarm for {schedule.Name}");
+        // UI Automation toggles the value without raising Click. Ignore model refreshes.
+        void AlarmChanged(object sender, RoutedEventArgs e)
+        {
+            if (AlarmToggle.IsChecked is bool value && schedule.AlarmEnabled is bool saved && value != saved)
+                onAlarmChanged?.Invoke(value);
+        }
+        AlarmToggle.Checked += AlarmChanged;
+        AlarmToggle.Unchecked += AlarmChanged;
+        DockPanel.SetDock(AlarmToggle, Dock.Right);
+        rightDock.Children.Add(AlarmToggle);
+
         string assigned = schedule.AssignedDuplicantNames.Count == 0
             ? "No Duplicants assigned"
             : $"{schedule.AssignedDuplicantNames.Count} assigned: {string.Join(", ", schedule.AssignedDuplicantNames)}";
@@ -184,10 +208,8 @@ public sealed class ScheduleTimelineControl : Border
         dupesText.SetResourceReference(TextBlock.ForegroundProperty, "App.Muted");
         rightDock.Children.Add(dupesText);
 
-        Grid.SetColumn(rightDock, 2);
-        topRow.Children.Add(rightDock);
-
         outer.Children.Add(topRow);
+        outer.Children.Add(rightDock);
         Child = outer;
     }
 
@@ -196,7 +218,8 @@ public sealed class ScheduleTimelineControl : Border
         "Hygene" => new SolidColorBrush(Color.FromRgb(68, 178, 224)),
         "Recreation" => new SolidColorBrush(Color.FromRgb(84, 194, 114)),
         "Sleep" => new SolidColorBrush(Color.FromRgb(98, 108, 192)),
-        _ => new SolidColorBrush(Color.FromRgb(224, 152, 68)),
+        "Worktime" => new SolidColorBrush(Color.FromRgb(224, 152, 68)),
+        _ => Brushes.Gray,
     };
 
     public static string FriendlyName(string group) => group switch
@@ -204,6 +227,7 @@ public sealed class ScheduleTimelineControl : Border
         "Hygene" => "Bathtime",
         "Recreation" => "Downtime",
         "Sleep" => "Bedtime",
-        _ => "Work",
+        "Worktime" => "Work",
+        _ => group,
     };
 }

@@ -1,4 +1,4 @@
-name: Release
+name: Prepare editor release draft
 
 on:
   push:
@@ -9,7 +9,6 @@ on:
       version:
         description: 'Release version tag (e.g. v1.0.0)'
         required: true
-        default: 'v1.0.0'
 
 permissions:
   contents: write
@@ -17,18 +16,30 @@ permissions:
 jobs:
   publish-windows:
     runs-on: windows-latest
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve Version
         id: ver
         shell: pwsh
+        env:
+          REQUESTED_TAG: ${{ inputs.version }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
-          $clean = $tag.TrimStart('v')
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { $env:REQUESTED_TAG } else { $env:GITHUB_REF_NAME }
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') { throw "Expected vX.Y.Z with an optional prerelease suffix." }
+          $commit = git rev-parse HEAD
+          if (Test-Path "docs/releases/$tag.md" -PathType Leaf) {
+            if (git tag --list $tag) {
+              $tagged = git rev-list -1 $tag
+              if ($tagged -cne $commit) { throw "Tag $tag belongs to another commit." }
+            }
+          } else { throw "Missing release notes for $tag." }
           "tag=$tag" >> $env:GITHUB_OUTPUT
-          "clean=$clean" >> $env:GITHUB_OUTPUT
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
@@ -41,39 +52,33 @@ jobs:
           dotnet build OniStudio.slnx -c Release --no-restore -warnaserror
           dotnet test OniStudio.slnx -c Release --no-build
 
-      - name: Publish Single-File Windows x64
-        run: >
-          dotnet publish src/OniStudio/OniStudio.csproj
-          /p:PublishProfile=win-x64-singlefile
-          /p:Version=${{ steps.ver.outputs.clean }}
-
-      - name: Package Portable Archive & SHA256SUMS
+      - name: Package and verify the editor
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          $tag = "${{ steps.ver.outputs.tag }}"
-          $pubDir = "src/OniStudio/bin/Release/net10.0-windows/publish/win-x64-singlefile"
-          $stage = "artifacts/OniStudio-$tag-win-x64"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "$pubDir/OniStudio.exe" "$stage/"
-          Copy-Item "LICENSE" "$stage/"
-          Copy-Item "README.md" "$stage/"
+          $editor = & ./src/OniStudio/package.ps1 -Tag $env:RELEASE_TAG
+          "zip=$($editor.Zip)" >> $env:GITHUB_OUTPUT
+          "checksums=$($editor.Checksums)" >> $env:GITHUB_OUTPUT
+          "notes=$($editor.Notes)" >> $env:GITHUB_OUTPUT
+        id: editor
 
-          $zipPath = "artifacts/OniStudio-$tag-win-x64-portable.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
-
-          $exeHash = (Get-FileHash "$stage/OniStudio.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          @(
-            "$zipHash  OniStudio-$tag-win-x64-portable.zip"
-            "$exeHash  OniStudio.exe"
-          ) | Set-Content -Encoding UTF8 "artifacts/SHA256SUMS.txt"
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: Oni Studio ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
-          files: |
-            artifacts/OniStudio-*-win-x64-portable.zip
-            artifacts/SHA256SUMS.txt
+      - name: Stage for review without publishing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          EDITOR_ZIP: ${{ steps.editor.outputs.zip }}
+          CHECKSUMS: ${{ steps.editor.outputs.checksums }}
+          RELEASE_NOTES: ${{ steps.editor.outputs.notes }}
+        run: |
+          $releases = gh api --paginate "repos/$env:GH_REPO/releases" --jq '.[].tag_name'
+          if ($LASTEXITCODE) { throw 'Could not check for existing releases.' }
+          if ($releases -ccontains $env:RELEASE_TAG) {
+            Write-Host 'A release or draft already exists. Leaving its files unchanged.'
+            exit 0
+          }
+          $options = @('--draft', '--target', (git rev-parse HEAD), '--title', "Oni Studio $env:RELEASE_TAG", '--notes-file', $env:RELEASE_NOTES)
+          if ($env:RELEASE_TAG.Contains('-')) { $options += '--prerelease' }
+          gh release create $env:RELEASE_TAG $env:EDITOR_ZIP $env:CHECKSUMS @options
+          if ($LASTEXITCODE) { throw 'Failed to create the editor draft.' }

@@ -7,7 +7,7 @@ namespace OniSave.Host;
 /// <summary>
 /// The closed sets this install actually defines: amount ids, sickness ids, skills,
 /// enums, tags, and state-machine states. Read from the managed assemblies.
-/// Nothing here is invoked. A different install is a different catalog.
+/// Metadata scans are supplemented by selected static tuning fields from the local install.
 /// </summary>
 public sealed partial class GameCatalog
 {
@@ -30,7 +30,7 @@ public sealed partial class GameCatalog
         IReadOnlyList<string> diseases,
         IReadOnlyList<string> tags,
         IReadOnlyList<string> personalities,
-        IReadOnlyList<string> choreGroups,
+        IReadOnlyList<ChoreInfo> choreGroups,
         IReadOnlyList<string> hats,
         IReadOnlyList<TraitInfo> traits,
         IReadOnlyList<string> attributes,
@@ -48,7 +48,8 @@ public sealed partial class GameCatalog
         IReadOnlyList<ClothingInfo>? clothingItems = null,
         Dictionary<string, string>? prefabAnims = null,
         IReadOnlyList<GeyserTypeSpec>? geyserSpecs = null,
-        IReadOnlyList<string>? bionicBoosters = null)
+        IReadOnlyList<string>? bionicBoosters = null, Dictionary<string, string>? resourceCategories = null,
+        List<EffectModifier>? modifiers = null, Dictionary<string, BuildingSize>? sizes = null)
     {
         Amounts = amounts;
         Sicknesses = sicknesses;
@@ -63,7 +64,8 @@ public sealed partial class GameCatalog
         Personalities = PersonalitySpecs.Count > 0
             ? PersonalitySpecs.Where(p => !p.Disabled).Select(p => p.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray()
             : personalities;
-        ChoreGroups = choreGroups;
+        ChoreDefinitions = choreGroups.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        ChoreGroups = choreGroups.Select(c => c.Id).Order(StringComparer.Ordinal).ToArray();
         Hats = hats;
         Traits = traits;
         TraitIds = traits.Select(t => t.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
@@ -74,11 +76,18 @@ public sealed partial class GameCatalog
         GeneTraits = traits.Where(t => t.Group is "Gene" or "Need" or "Special").Select(t => t.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
         BionicBugTraits = traits.Where(t => t.Group == "BionicBug").Select(t => t.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
         Attributes = attributes;
-        Effects = effects;
-        _effectSet = new HashSet<string>(effects, StringComparer.Ordinal);
+        EffectModifiers = modifiers ?? [];
+        Effects = effects.Concat(EffectModifiers.Select(m => m.Id)).Distinct().Order(StringComparer.Ordinal).ToArray();
+        _effectSet = new HashSet<string>(Effects, StringComparer.Ordinal);
         Geysers = geysers;
         Techs = techs;
         Prefabs = prefabs;
+        _byPrefab = prefabs.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        ResourceCategories = resourceCategories ?? [];
+        BuildingSizes = sizes ?? [];
+        ItemGroups = prefabs.SelectMany(p => p.Groups ?? [p.Category]).Distinct()
+            .OrderBy(g => g switch { "Food" => 0, "Ingredients" => 1, "Medical Supplies" => 2, _ => 3 })
+            .ThenBy(g => g, StringComparer.Ordinal).ToArray();
         ClothingItems = clothingItems ?? [];
         _clothingById = ClothingItems.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
         GeyserSpecs = geyserSpecs ?? [];
@@ -119,6 +128,7 @@ public sealed partial class GameCatalog
     public IReadOnlyList<PersonalityInfo> PersonalitySpecs { get; }
 
     public IReadOnlyList<string> ChoreGroups { get; }
+    public IReadOnlyDictionary<string, ChoreInfo> ChoreDefinitions { get; }
 
     public IReadOnlyList<string> Hats { get; }
 
@@ -147,6 +157,11 @@ public sealed partial class GameCatalog
     public IReadOnlyList<string> Techs { get; }
 
     public IReadOnlyList<PrefabInfo> Prefabs { get; }
+    private readonly Dictionary<string, PrefabInfo> _byPrefab;
+    public PrefabInfo Prefab(string id) => _byPrefab.GetValueOrDefault(id);
+    public IReadOnlyDictionary<string, BuildingSize> BuildingSizes { get; }
+    public IReadOnlyDictionary<string, string> ResourceCategories { get; }
+    public IReadOnlyList<string> ItemGroups { get; }
 
     public IReadOnlyList<ClothingInfo> ClothingItems { get; }
 
@@ -219,6 +234,8 @@ public sealed partial class GameCatalog
                 .Where(s => !s.Deprecated
                     && (string.IsNullOrEmpty(s.RequiredDuplicantModel) || s.RequiredDuplicantModel.Equals(model, StringComparison.OrdinalIgnoreCase))
                     && IsDlcAllowed(s.RequiredDlcIds, s.ForbiddenDlcIds, activeDlcs))
+                .Select(s => s.BaseGamePriorSkills != null && activeDlcs != null && !activeDlcs.Contains("EXPANSION1_ID")
+                    ? s with { PriorSkills = s.BaseGamePriorSkills } : s)
                 .ToList();
         }
 
@@ -312,6 +329,7 @@ public sealed partial class GameCatalog
         }
 
         string managed = Path.Combine(install, "OxygenNotIncluded_Data", "Managed");
+        if (!File.Exists(Path.Combine(managed, "Assembly-CSharp.dll"))) return Empty();
         var scan = new Scan();
         foreach (string file in new[] { "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll" })
         {
@@ -325,9 +343,11 @@ public sealed partial class GameCatalog
         var (personalities, labels, fullStrings) = ReadStrings(install);
         List<TraitInfo> reflectionTraits = ReadReflectionTraits(install, labels);
         List<PrefabInfo> reflectionPrefabs = ReadReflectionPrefabs(install);
+        var sizes = new Dictionary<string, BuildingSize>(StringComparer.Ordinal);
+        var resourceCategories = ReadItemMetadata(install, reflectionPrefabs, fullStrings, labels, sizes);
         List<PersonalityInfo> personalitySpecs = ReadPersonalitiesFromAssets(install);
-        var (skillInfos, clothingItems, prefabAnims, geyserSpecs, bionicBoosters) = ReadStructuredMetadata(install, labels, fullStrings);
-        return scan.Finish(personalities, labels, reflectionTraits, reflectionPrefabs, skillInfos, personalitySpecs, clothingItems, prefabAnims, geyserSpecs, bionicBoosters);
+        var (skillInfos, clothingItems, prefabAnims, geyserSpecs, bionicBoosters, chores) = ReadStructuredMetadata(install, labels, fullStrings);
+        return scan.Finish(personalities, labels, reflectionTraits, reflectionPrefabs, skillInfos, personalitySpecs, clothingItems, prefabAnims, geyserSpecs, bionicBoosters, resourceCategories, ReadEffectModifiers(install), sizes, chores);
     }
 
     private static List<PrefabInfo> ReadReflectionPrefabs(string install)
@@ -527,10 +547,12 @@ public sealed partial class GameCatalog
             "STRINGS.CREATURES.SPECIES.SEEDS.",
             "STRINGS.CREATURES.SPECIES.",
             "STRINGS.ITEMS.FOOD.",
+            "STRINGS.ITEMS.INGREDIENTS.",
             "STRINGS.ITEMS.INDUSTRIAL_PRODUCTS.",
             "STRINGS.ITEMS.PILLS.",
             "STRINGS.ITEMS.RADIATION.",
             "STRINGS.ITEMS.BIONIC_BOOSTERS.",
+            "STRINGS.ITEMS.",
             "STRINGS.EQUIPMENT.PREFABS.",
             "STRINGS.BUILDINGS.PREFABS.",
             "STRINGS.RESEARCH.TECHS.",
@@ -559,10 +581,16 @@ public sealed partial class GameCatalog
                 }
             }
 
-            if (line.StartsWith("msgctxt \"", StringComparison.Ordinal) && line.EndsWith(nameSuffix, StringComparison.Ordinal))
+            if (line.StartsWith("msgctxt \"STRINGS.MISC.TAGS.", StringComparison.Ordinal))
+            {
+                pendingFullKey = line[9..^1];
+            }
+            else if (line.StartsWith("msgctxt \"", StringComparison.Ordinal) && line.EndsWith(nameSuffix, StringComparison.Ordinal))
             {
                 string ctx = line[9..^1];
-                if (ctx.StartsWith("STRINGS.BLUEPRINTS.", StringComparison.Ordinal)
+                if (ctx.StartsWith("STRINGS.ITEMS.FOOD.", StringComparison.Ordinal)
+                    || ctx.StartsWith("STRINGS.DUPLICANTS.CHOREGROUPS.", StringComparison.Ordinal)
+                    || ctx.StartsWith("STRINGS.BLUEPRINTS.", StringComparison.Ordinal)
                     || ctx.StartsWith("STRINGS.EQUIPMENT.PREFABS.CLOTHING_", StringComparison.Ordinal)
                     || ctx.StartsWith("STRINGS.EQUIPMENT.PREFABS.ATMO_SUIT", StringComparison.Ordinal)
                     || ctx.StartsWith("STRINGS.EQUIPMENT.PREFABS.JET_SUIT", StringComparison.Ordinal))
@@ -723,7 +751,6 @@ public sealed partial class GameCatalog
         private readonly HashSet<string> _skillGroups = new(StringComparer.Ordinal);
         private readonly HashSet<string> _diseases = new(StringComparer.Ordinal);
         private readonly HashSet<string> _tags = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _choreGroups = new(StringComparer.Ordinal);
         private readonly HashSet<string> _hats = new(StringComparer.Ordinal);
         private readonly HashSet<string> _traits = new(StringComparer.Ordinal);
         private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
@@ -772,7 +799,8 @@ public sealed partial class GameCatalog
             List<ClothingInfo> clothingItems,
             Dictionary<string, string> prefabAnims,
             List<GeyserTypeSpec> geyserSpecs,
-            List<string> bionicBoosters)
+            List<string> bionicBoosters, Dictionary<string, string> resourceCategories, List<EffectModifier> modifiers, Dictionary<string, BuildingSize> sizes,
+            List<ChoreInfo> chores)
         {
             var shortEnums = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach ((string shortName, List<string> fulls) in _enumShort)
@@ -806,7 +834,7 @@ public sealed partial class GameCatalog
                 Sorted(_diseases),
                 Sorted(_tags),
                 personalities,
-                Sorted(_choreGroups),
+                chores,
                 Sorted(_hats),
                 traits,
                 Sorted(_attributes),
@@ -824,7 +852,7 @@ public sealed partial class GameCatalog
                 clothingItems,
                 prefabAnims,
                 geyserSpecs,
-                bionicBoosters);
+                bionicBoosters, resourceCategories, modifiers, sizes);
         }
 
         private void ReadEnums(MetadataReader reader, Dictionary<TypeDefinitionHandle, TypeFacts> types)
@@ -1252,20 +1280,6 @@ public sealed partial class GameCatalog
                             _hats.Add(hat);
                         }
 
-                        if (call.Bucket == Bucket.ChoreGroup)
-                        {
-                            foreach (string? argument in args)
-                            {
-                                if (argument != null
-                                    && IsIdentifier(argument)
-                                    && !argument.StartsWith("icon_", StringComparison.Ordinal)
-                                    && argument != "ChoreGroups")
-                                {
-                                    _choreGroups.Add(argument);
-                                }
-                            }
-                        }
-
                         break;
                 }
             }
@@ -1427,8 +1441,7 @@ public sealed partial class GameCatalog
             return method switch
             {
                 "CreateAmount" => declaringShort == "Amounts",
-                ".ctor" => declaringShort is "Skill" or "SkillGroup" or "Sickness" or "Disease" or "Amount" or "Tag" or "ChoreGroup" or "Trait" or "TraitVal" or "Attribute" or "Effect" or "GeyserType" or "Tech",
-                "Add" => declaringShort == "ChoreGroups",
+                ".ctor" => declaringShort is "Skill" or "SkillGroup" or "Sickness" or "Disease" or "Amount" or "Tag" or "Trait" or "TraitVal" or "Attribute" or "Effect" or "GeyserType" or "Tech",
                 "op_Implicit" => declaringShort == "Tag",
                 _ => false,
             };
@@ -1932,7 +1945,6 @@ public sealed partial class GameCatalog
         SkillGroup,
         Disease,
         Tag,
-        ChoreGroup,
         Trait,
         Attribute,
         Effect,
@@ -2037,11 +2049,6 @@ public sealed partial class GameCatalog
                 return Bucket.Tag;
             }
 
-            if (name == "Add" && declaring == "ChoreGroups")
-            {
-                return Bucket.ChoreGroup;
-            }
-
             if (declaring == "TraitUtil" && name.StartsWith("Create", StringComparison.Ordinal))
             {
                 return Bucket.Trait;
@@ -2060,7 +2067,6 @@ public sealed partial class GameCatalog
                 "Disease" => Bucket.Disease,
                 "Amount" => Bucket.Amount,
                 "Tag" => Bucket.Tag,
-                "ChoreGroup" => Bucket.ChoreGroup,
                 "Trait" or "TraitVal" => Bucket.Trait,
                 "Attribute" => Bucket.Attribute,
                 "Effect" => Bucket.Effect,

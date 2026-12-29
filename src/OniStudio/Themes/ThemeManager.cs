@@ -36,10 +36,10 @@ public static class ThemeManager
             Set(res, "App.Line", 203, 213, 225);
             Set(res, "App.Text", 23, 30, 41);
             Set(res, "App.Muted", 94, 108, 128);
-            Set(res, "App.Accent", 214, 132, 36);
+            Set(res, "App.Accent", 161, 83, 10);
             Set(res, "App.AccentText", 255, 255, 255);
             Set(res, "App.Danger", 204, 64, 64);
-            Set(res, "App.Success", 36, 148, 96);
+            Set(res, "App.Success", 26, 119, 78);
         }
     }
 

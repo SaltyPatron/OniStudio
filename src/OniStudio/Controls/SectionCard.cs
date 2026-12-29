@@ -14,7 +14,7 @@ public sealed class SectionCard : Border
     private readonly ContentPresenter _actionHost;
     private readonly ContentPresenter _bodyHost;
 
-    public SectionCard(string title, string? subtitle = null, UIElement? body = null, UIElement? headerAction = null)
+    public SectionCard(string title, string? subtitle = null, UIElement? body = null, UIElement? headerAction = null, bool collapsed = false)
     {
         SetResourceReference(BackgroundProperty, "App.Panel");
         SetResourceReference(BorderBrushProperty, "App.Line");
@@ -26,6 +26,7 @@ public sealed class SectionCard : Border
         _titleBlock = new TextBlock
         {
             Text = title,
+            TextWrapping = TextWrapping.Wrap,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
         };
@@ -66,7 +67,13 @@ public sealed class SectionCard : Border
         root.Children.Add(headerGrid);
         root.Children.Add(divider);
         root.Children.Add(_bodyHost);
-        Child = root;
+        if (collapsed)
+        {
+            titleStack.Children.Remove(_titleBlock);
+            root.Children.Remove(divider);
+            Child = new Expander { Header = _titleBlock, Content = root };
+        }
+        else Child = root;
     }
 
     public UIElement? Body

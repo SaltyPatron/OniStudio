@@ -18,6 +18,7 @@ public partial class HistoryWorkspace : UserControl
         InitializeComponent();
         _session = session;
         _session.SaveChanged += Refresh;
+        _session.FileSaved += Refresh;
     }
 
     public void Refresh()
@@ -58,6 +59,8 @@ public partial class HistoryWorkspace : UserControl
             : _currentLines.Where(l => l.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
+    public void Review() => PreviewUnsavedClick(this, new RoutedEventArgs());
+
     private async void PreviewUnsavedClick(object sender, RoutedEventArgs e)
     {
         if (_session.Save == null || string.IsNullOrEmpty(_session.FilePath) || !File.Exists(_session.FilePath))
@@ -67,17 +70,21 @@ public partial class HistoryWorkspace : UserControl
         }
 
         string diskPath = _session.FilePath;
-        ColonySave inMemory = _session.Save;
+        var current = _session.Save;
         int ticket = ++_ticket;
         DiffTitle.Text = $"Unsaved Edits vs. {Path.GetFileName(diskPath)}";
         SetDiffLines(["Comparing in-memory edits against disk…"]);
         try
         {
+            byte[] snapshot = current.Write();
             IReadOnlyList<string> lines = await Task.Run(() =>
             {
+                var inMemory = ColonySave.Load(snapshot);
                 ColonySave baseline = ColonySave.Load(diskPath);
-                IReadOnlyList<string> diff = ColonyDiff.Compare(baseline, inMemory);
-                return diff.Count == 0 ? (IReadOnlyList<string>)["No differences detected between in-memory colony and disk."] : diff;
+                if (baseline.HeaderJson.AsSpan().SequenceEqual(inMemory.HeaderJson) &&
+                    baseline.OriginalBody.AsSpan().SequenceEqual(inMemory.OriginalBody))
+                    return (IReadOnlyList<string>)["Header and decompressed save body match the file on disk."];
+                return ColonyDiff.Compare(baseline, inMemory).Prepend("Save data changed. This summary covers recognized fields.").ToList();
             });
             if (ticket == _ticket) SetDiffLines(lines);
         }
@@ -97,7 +104,8 @@ public partial class HistoryWorkspace : UserControl
         SetDiffLines(["Comparing snapshot against current open save…"]);
         try
         {
-            IReadOnlyList<string> lines = await Task.Run(() => ColonyDiff.Compare(ColonySave.Load(path), current));
+            byte[] snapshot = current.Write();
+            IReadOnlyList<string> lines = await Task.Run(() => ColonyDiff.Compare(ColonySave.Load(path), ColonySave.Load(snapshot)));
             if (ticket == _ticket) SetDiffLines(lines);
         }
         catch (Exception ex)

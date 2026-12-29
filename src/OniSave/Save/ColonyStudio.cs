@@ -41,25 +41,26 @@ public static class ColonyStudio
     public static void RemoveTrait(GameObjectRecord dupe, string traitId) => DuplicantService.RemoveTrait(dupe, traitId);
     public static HashSet<string> GetMasteredSkills(GameObjectRecord dupe) => DuplicantService.GetMasteredSkills(dupe);
     public static void SetSkillMastered(GameObjectRecord dupe, string skillId, bool mastered) => DuplicantService.SetSkillMastered(dupe, skillId, mastered);
+    public static void SetSkillState(GameObjectRecord dupe, string skillId, SkillAcquisition state) => DuplicantService.SetSkillState(dupe, skillId, state);
     public static int MasterAllSkills(ColonySave save, GameObjectRecord dupe, GameCatalog catalog) => DuplicantService.MasterAllValidSkills(save, dupe, catalog);
     public static HashSet<string> GetInterests(GameObjectRecord dupe, GameCatalog catalog) => DuplicantService.GetInterests(dupe, catalog);
     public static void SetInterest(GameObjectRecord dupe, string skillGroup, float aptitude) => DuplicantService.SetInterest(dupe, skillGroup, aptitude);
     public static void GrantAllInterests(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, float aptitude = 5f) => DuplicantService.GrantAllInterests(save, dupe, catalog, aptitude);
     public static void HealAndDestress(ColonySave save, GameObjectRecord dupe) => DuplicantService.HealAndDestress(save, dupe);
     public static void RemoveBadTraits(GameObjectRecord dupe, GameCatalog catalog) => DuplicantService.RemoveBadTraits(dupe, catalog);
-    public static void ApplyImmortalHazardShield(ColonySave save, GameObjectRecord dupe, GameCatalog? catalog = null) => DuplicantService.ApplyImmortalHazardShield(save, dupe, catalog);
+    public static void ApplySurvivalSettings(ColonySave save, GameObjectRecord dupe) => DuplicantService.ApplySurvivalSettings(save, dupe);
     public static void ApplySuperSaiyanMeepAppearance(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, bool glowAura = true) => DuplicantService.ApplySuperSaiyanMeepAppearance(save, dupe, catalog, glowAura);
     public static void MakeSuperSaiyanMeep(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, int attributeLevel = 1000) => DuplicantService.MakeSuperSaiyanMeep(save, dupe, catalog, attributeLevel);
     public static GameObjectRecord? SpawnSuperSaiyanMeep(ColonySave save, GameCatalog catalog) => DuplicantService.SpawnSuperSaiyanMeep(save, catalog);
     public static void MakeSuperDuplicant(ColonySave save, GameObjectRecord dupe, GameCatalog catalog, int attributeLevel = 1000) => DuplicantService.MakeSuperDuplicant(save, dupe, catalog, attributeLevel);
 
     public static List<StoredItem> GetPocketItems(ColonySave save, GameObjectRecord owner) => InventoryService.GetPocketItems(save, owner);
-    public static (int ElementHash, float Mass, float Temperature) ReadPrimaryElement(GameObjectRecord record) => InventoryService.ReadPrimaryElement(record);
+    public static (int ElementHash, float Units, float Temperature) ReadPrimaryElement(GameObjectRecord record) => InventoryService.ReadPrimaryElement(record);
     public static void WritePrimaryElement(GameObjectRecord record, int? elementHash, float? mass, float? temperature, bool clearDisease = true) => InventoryService.WritePrimaryElement(record, elementHash, mass, temperature, clearDisease);
     public static IReadOnlyList<string> GetSpawnablePrefabs(ColonySave save, ElementCatalog elements, GameCatalog? catalog = null) => InventoryService.GetSpawnablePrefabs(save, elements, catalog);
     public static GameObjectRecord? CreateItemInstance(ColonySave save, ElementCatalog elements, string tagOrElement, float mass, float temperatureKelvin, float x, float y) => InventoryService.CreateItemInstance(save, elements, tagOrElement, mass, temperatureKelvin, x, y);
-    public static bool SpawnToPockets(ColonySave save, ElementCatalog elements, GameObjectRecord owner, string tagOrElement, float mass, float temperatureKelvin) => InventoryService.SpawnToPockets(save, elements, owner, tagOrElement, mass, temperatureKelvin);
-    public static bool SpawnToWorld(ColonySave save, ElementCatalog elements, string tagOrElement, float mass, float temperatureKelvin, float x, float y) => InventoryService.SpawnToWorld(save, elements, tagOrElement, mass, temperatureKelvin, x, y);
+    public static bool SpawnToPockets(ColonySave save, ElementCatalog elements, GameObjectRecord owner, string tagOrElement, float mass, float temperatureKelvin, int count = 1) => InventoryService.SpawnToPockets(save, elements, owner, tagOrElement, mass, temperatureKelvin, count);
+    public static bool SpawnToWorld(ColonySave save, ElementCatalog elements, string tagOrElement, float mass, float temperatureKelvin, float x, float y, int count = 1) => InventoryService.SpawnToWorld(save, elements, tagOrElement, mass, temperatureKelvin, x, y, count);
     public static string ResolveSpawnTag(ColonySave save, ElementCatalog elements, string tagOrElement) => InventoryService.ResolveSpawnTag(save, elements, tagOrElement);
     public static (int ConsolidatedGroups, int RemovedObjects) ConsolidateWorldDebris(ColonySave save) => InventoryService.ConsolidateWorldDebris(save);
 
@@ -88,5 +89,8 @@ public static class ColonyStudio
     public static void AssignDuplicantToLeastLoadedSchedule(ColonySave save, int dupeInstanceId, bool isBionic = false) => ScheduleService.AssignDuplicantToLeastLoadedSchedule(save, dupeInstanceId, isBionic);
     public static void RemoveDuplicantFromSchedules(ColonySave save, int dupeInstanceId) => ScheduleService.RemoveDuplicantFromSchedules(save, dupeInstanceId);
     public static List<ScheduleSummary> GetSchedules(ColonySave save) => ScheduleService.GetSchedules(save);
+    public static bool SetScheduleAlarm(KObj schedule, bool enabled) => ScheduleService.SetScheduleAlarm(schedule, enabled);
+    public static int SetAllScheduleAlarms(ColonySave save, bool enabled) => ScheduleService.SetAllScheduleAlarms(save, enabled);
+    public static int StaggerSchedules(ColonySave save, int shiftCount, ShiftPattern pattern) => ScheduleService.StaggerSchedules(save, shiftCount, pattern);
     public static int StaggerSchedules(ColonySave save, int shiftCount, bool marathonMode = false) => ScheduleService.StaggerSchedules(save, shiftCount, marathonMode);
 }

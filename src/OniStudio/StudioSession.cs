@@ -35,6 +35,9 @@ public sealed class StudioSession
 
     public ElementCatalog Elements => ElementCatalog.Load();
 
+    private ItemIndex? _items;
+    public ItemIndex Items => _items ??= new(Catalog, Elements, Save);
+
     public event Action? SaveChanged;
 
     public event Action? DataMutated;
@@ -60,18 +63,33 @@ public sealed class StudioSession
 
     public void Bind(ColonySave? save, ColonyWorld? world, string? filePath)
     {
+        bool switchingView = save != null && ReferenceEquals(save, Save);
         Save = save;
+        _pendingMoves = false;
+        _items = null;
         World = world;
         FilePath = filePath;
-        IsDirty = false;
+        if (!switchingView) IsDirty = false;
         ActiveDlcs = save != null ? SaveContext.GetActiveDlcIds(save) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Grid = (save != null && SimGrid.TryRead(save.Body.Sim, out SimGrid? g)) ? g : null;
         SaveChanged?.Invoke();
         DirtyChanged?.Invoke();
     }
 
-    public void MarkDirty()
+    public event Action? FileSaved;
+
+    public void Saved(string path)
     {
+        FilePath = path;
+        ClearDirty();
+        FileSaved?.Invoke();
+    }
+
+    public event Action? NonMapEdit;
+
+    public void MarkDirty(bool mapEdit = false)
+    {
+        if (!mapEdit) NonMapEdit?.Invoke();
         if (!IsDirty && Save != null)
         {
             IsDirty = true;
@@ -88,9 +106,26 @@ public sealed class StudioSession
         }
     }
 
-    public void NotifyMutated(string? message = null)
+    // Moving a selection updates the map immediately. Defer rebuilding lists in hidden
+    // workspaces until one is opened, or until the next full data refresh.
+    private bool _pendingMoves;
+    public void PositionsEdited()
     {
-        MarkDirty();
+        MarkDirty(mapEdit: true);
+        _pendingMoves = true;
+    }
+
+    public void FlushPositions()
+    {
+        if (!_pendingMoves) return;
+        _pendingMoves = false;
+        DataMutated?.Invoke();
+    }
+
+    public void NotifyMutated(string? message = null, bool mapEdit = false)
+    {
+        MarkDirty(mapEdit);
+        _pendingMoves = false;
         DataMutated?.Invoke();
         if (!string.IsNullOrEmpty(message))
         {
@@ -116,7 +151,7 @@ public sealed class StudioSession
     public void RequestOpenFile(string path) =>
         OpenFileRequested?.Invoke(path);
 
-    public List<PickOption> BuildSpawnableOptions()
+    public List<PickOption> BuildSpawnableOptions(string group = "All")
     {
         var picks = new List<PickOption>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -127,7 +162,7 @@ public sealed class StudioSession
         {
             "Food" => 0,
             "Equipment / Suit" => 1,
-            "Medicine" => 2,
+            "Medical Supplies" => 2, "Ingredients" => 2,
             "Critter" => 3,
             "Critter Egg" => 4,
             "Plant Seed" => 5,
@@ -139,19 +174,20 @@ public sealed class StudioSession
 
         foreach (GameCatalog.PrefabInfo p in cat.Prefabs.OrderBy(x => Order(x.Category)).ThenBy(x => cat.LabelOf(x.Id), StringComparer.OrdinalIgnoreCase))
         {
-            if (seen.Add(p.Id)) picks.Add(new PickOption(cat.DisplayOf(p.Id), p.Category, p.Id));
+            if (!Items.Matches(p.Id, group)) continue;
+            if (seen.Add(p.Id)) picks.Add(new PickOption(cat.DisplayOf(p.Id), string.Join(", ", Items.Groups(p.Id)), p.Id));
         }
 
         foreach (ElementMember em in elems.Members.Where(m => m.Kind is "Solid" or "Liquid" or "Gas").OrderBy(m => m.Kind).ThenBy(m => m.Name))
         {
-            if (seen.Add(em.Name)) picks.Add(new PickOption(em.Name, em.Kind, em.Name));
+            if (Items.Matches(em.Name, group) && seen.Add(em.Name)) picks.Add(new PickOption(em.Name, em.Kind, em.Name));
         }
 
         if (Save != null)
         {
             foreach (string id in InventoryService.GetSpawnablePrefabs(Save, elems, cat))
             {
-                if (seen.Add(id))
+                if (Items.Matches(id, group) && seen.Add(id))
                 {
                     picks.Add(elems.TryGet(id, out ElementMember em)
                         ? new PickOption(em.Name, string.IsNullOrEmpty(em.Kind) ? "Element" : em.Kind, em.Name)

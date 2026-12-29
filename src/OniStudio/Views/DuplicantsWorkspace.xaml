@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="320" MinWidth="260"/>
+            <ColumnDefinition Width="294" MinWidth="260"/>
             <ColumnDefinition Width="5"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
@@ -20,7 +20,11 @@
                     </DockPanel>
                     <TextBlock x:Name="RosterCount" Foreground="{DynamicResource App.Muted}" FontSize="12" Margin="0,0,0,8"/>
 
-                    <!-- Spawn Bar with Batch Count -->
+                    <DockPanel Margin="0,4,0,6">
+                        <Button DockPanel.Dock="Right" Click="ClearRosterQuery" Content="Clear" Margin="5,0,0,0" Padding="7,3"/>
+                        <TextBox x:Name="RosterSearch" Style="{StaticResource SearchField}" Tag="Find a duplicant    Ctrl+F" TextChanged="RosterSearchChanged" ToolTip="Find by name, personality, model or trait (Ctrl+F)"/>
+                    </DockPanel>
+                    <Expander Header="Add duplicants" Margin="0,4,0,6">
                     <Border Background="{DynamicResource App.Panel}" BorderBrush="{DynamicResource App.Line}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,6">
@@ -37,26 +41,27 @@
                             </DockPanel>
                             <UniformGrid Columns="2" Margin="0,0,0,4">
                                 <Button Content="+ Standard" Click="SpawnStandardClick" Margin="0,0,3,0" Padding="6,5" ToolTip="Spawn standard Duplicant(s) at the Printing Pod"/>
-                                <Button Content="+ Super (1000)" Click="SpawnSuperClick" Margin="3,0,0,0" Padding="6,5" ToolTip="Spawn 1000-stat Immortal Super Duplicant(s)"/>
+                                <Button Content="+ Super" Click="SpawnSuperClick" Margin="3,0,0,0" Padding="6,5" ToolTip="Uses the settings on the Super tab"/>
                             </UniformGrid>
-                            <Button Content="+ Spawn Super Saiyan (Real Name + Nikola Hair)" Style="{StaticResource AccentButton}" Click="SpawnSuperSaiyanClick" Padding="8,5"
-                                    ToolTip="Spawns Super Saiyan Duplicant(s) with unused real Duplicant names, Meep's face, Nikola's golden spiky hair (hair_021), golden outfit, Immortal Shield, and 1000 stats"/>
+                            <Button Content="+ Super Meep" Style="{StaticResource AccentButton}" Click="SpawnSuperSaiyanClick" Padding="8,5"
+                                    ToolTip="Random personality with Meep’s face and Nikola’s hair. Choose identity, clothes and powers on the Super tab."/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Colony-Wide Actions (Always Visible, Compact 2-Column Grid) -->
-                    <TextBlock Text="COLONY-WIDE ACTIONS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource App.Muted}" Margin="2,0,0,4"/>
+                    </Expander>
+                    <Expander Header="Actions for all duplicants" Margin="0,0,0,8">
                     <UniformGrid Columns="2" Margin="0,0,0,8">
-                        <Button Content="All Super (1000)" Click="MakeAllSuperClick" Margin="0,0,3,4" Padding="6,4"/>
-                        <Button Content="All Super Saiyan" Click="MakeAllSuperSaiyanClick" Margin="3,0,0,4" Padding="6,4"/>
+                        <Button Content="All Super" Click="MakeAllSuperClick" Margin="0,0,3,4" Padding="6,4"/>
+                        <Button Content="All Super Meep" Click="MakeAllSuperSaiyanClick" Margin="3,0,0,4" Padding="6,4"/>
                         <Button Content="Heal All" Click="HealAllClick" Margin="0,0,3,4" Padding="6,4"/>
-                        <Button Content="Master Valid Skills" Click="MasterAllClick" Margin="3,0,0,4" Padding="6,4"/>
+                        <Button Content="Grant Valid Skills" Click="MasterAllClick" Margin="3,0,0,4" Padding="6,4" ToolTip="Free grants for every duplicant. Also converts learned skills to grants."/>
                         <Button Content="Optimize Priorities" Click="OptimizePrioritiesClick" Margin="0,0,3,0" Padding="6,4"/>
-                        <Button Content="Stagger Shifts" Click="StaggerShiftsClick" Margin="3,0,0,0" Padding="6,4"/>
+                        <Button Content="Stagger shifts…" Click="StaggerShiftsClick" Margin="3,0,0,0" Padding="6,4"/>
                     </UniformGrid>
+                    </Expander>
                 </StackPanel>
 
-                <ListBox x:Name="RosterList" SelectionChanged="RosterSelectionChanged"/>
+                <ListBox x:Name="RosterList" SelectionChanged="RosterSelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Colony roster"/>
             </DockPanel>
         </Border>
 
@@ -66,7 +71,9 @@
         <DockPanel Grid.Column="2" Background="{DynamicResource App.Background}">
             <Border DockPanel.Dock="Top" Background="{DynamicResource App.Surface}" BorderBrush="{DynamicResource App.Line}" BorderThickness="0,0,0,1" Padding="16,12">
                 <DockPanel>
-                    <WrapPanel x:Name="DupeQuickActions" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                    <Expander DockPanel.Dock="Bottom" Header="Actions for this duplicant" Margin="0,8,0,0">
+                        <WrapPanel x:Name="DupeQuickActions" VerticalAlignment="Center"/>
+                    </Expander>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="SelectedName" FontSize="18" FontWeight="SemiBold" Text="Select a Duplicant"/>
@@ -74,15 +81,20 @@
                                 <TextBlock x:Name="ModelBadgeText" FontSize="11" FontWeight="Bold" Foreground="White"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock x:Name="SelectedSubtitle" Foreground="{DynamicResource App.Muted}" FontSize="12" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="SelectedSubtitle" TextWrapping="Wrap" Foreground="{DynamicResource App.Muted}" FontSize="12" Margin="0,2,0,0"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
 
             <TabControl x:Name="SubTabs" Background="{DynamicResource App.Background}">
-                <TabItem x:Name="TabProfile" Header="Profile &amp; Look">
+                <TabItem x:Name="TabProfile" Header="Profile">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
                         <StackPanel x:Name="ProfilePanel"/>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem x:Name="TabSuper" Header="Super">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
+                        <StackPanel x:Name="SuperPanel"/>
                     </ScrollViewer>
                 </TabItem>
                 <TabItem x:Name="TabStats" Header="Vitals &amp; Stats">
@@ -95,9 +107,14 @@
                         <StackPanel x:Name="SkillsPanel"/>
                     </ScrollViewer>
                 </TabItem>
-                <TabItem x:Name="TabTraits" Header="Traits &amp; Priorities">
+                <TabItem x:Name="TabTraits" Header="Traits">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
                         <StackPanel x:Name="TraitsPanel"/>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem x:Name="TabPriorities" Header="Priorities">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16">
+                        <StackPanel x:Name="PrioritiesPanel"/>
                     </ScrollViewer>
                 </TabItem>
                 <TabItem x:Name="TabPockets" Header="Pockets">

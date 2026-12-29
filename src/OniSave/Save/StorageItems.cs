@@ -9,7 +9,7 @@ namespace OniSave.Save;
 /// </summary>
 public sealed class StoredItem
 {
-    public required string Tag { get; init; }
+    public required string Tag { get; set; }
 
     public required GameObjectRecord Object { get; init; }
 }
@@ -28,7 +28,9 @@ public static class StorageItems
         {
             var reader = new KleiReader(tail);
             int count = reader.I32();
-            if (count < 0 || count > 4096)
+            // Nonempty tag, ten transform floats, flag and component count at minimum.
+            const int minimumRecordBytes = sizeof(int) + 1 + 10 * sizeof(float) + 1 + sizeof(int);
+            if (count < 0 || count > reader.Remaining / minimumRecordBytes)
             {
                 return false;
             }

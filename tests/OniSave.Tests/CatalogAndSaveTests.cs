@@ -9,11 +9,10 @@ namespace OniSave.Tests;
 
 public sealed class CatalogAndSaveTests
 {
-    [Fact]
+    [GameFact()]
     public void CatalogHarvestsSkillsClothingGeysersAndBoostersAndCachesCleanly()
     {
-        string? install = GameAssemblies.FindInstall();
-        if (install == null) return;
+        string install = GameAssemblies.FindInstall()!;
 
         GameCatalog catalog = GameCatalog.LoadFresh(install);
         ElementCatalog elements = ElementCatalog.LoadFresh(install);
@@ -44,8 +43,10 @@ public sealed class CatalogAndSaveTests
         };
         Assert.True(GeyserService.TryComputeOutput(sampleGeyser, catalog, elements, out GeyserOutputStats stats));
         Assert.Equal("Steam", stats.ElementName);
-        Assert.True(stats.EruptionGramsPerSec > 500f);
-        Assert.True(stats.AverageKgPerCycle > 100f);
+        Assert.True(catalog.TryGetGeyserSpec("steam", out var steam));
+        float active = (steam.MinRatePerCycle + steam.MaxRatePerCycle) / 2;
+        Assert.Equal(active * 1000 / (600 * (steam.MinIterationPercent + steam.MaxIterationPercent) / 2), stats.EruptionGramsPerSec, 2);
+        Assert.Equal(active * (steam.MinYearPercent + steam.MaxYearPercent) / 2, stats.AverageKgPerCycle, 2);
 
         // Cache round-trip
         string tmp = Path.Combine(Path.GetTempPath(), $"oni_cat_test_{Guid.NewGuid():N}.json");
@@ -57,6 +58,29 @@ public sealed class CatalogAndSaveTests
             Assert.Equal(catalog.ClothingItems.Count, reloaded!.ClothingItems.Count);
             Assert.Equal(catalog.GeyserSpecs.Count, reloaded.GeyserSpecs.Count);
             Assert.Equal(catalog.BionicBoosters.Count, reloaded.BionicBoosters.Count);
+            foreach (var source in new[] { catalog, reloaded })
+            {
+                var dlcs = new HashSet<string> { "EXPANSION1_ID" };
+                var expansion = source.GetSkillsFor(SaveContext.OrganicModel, dlcs).ToDictionary(s => s.Id);
+                var basic = source.GetSkillsFor(SaveContext.OrganicModel, new HashSet<string>()).ToDictionary(s => s.Id);
+                Assert.DoesNotContain("NAME", expansion.Keys);
+                Assert.NotEqual("Farming1", source.LabelOf("Farming1"));
+                Assert.Equal("Farming", expansion["Farming1"].SkillGroup);
+                Assert.Contains("GrantSkill_Farming1", expansion["Farming1"].GrantingTraits);
+                Assert.True(source.TryGetSkill("Swimming", out var swim));
+                Assert.Contains("GrantSkill_Swimming2", swim.GrantingTraits);
+                Assert.True(source.TryGetSkill("Swimming2", out var swimTwo));
+                Assert.Contains("GrantSkill_Swimming2", swimTwo.GrantingTraits);
+                Assert.Empty(expansion["Farming1"].PriorSkills);
+                Assert.Equal(["Farming1"], expansion["Farming2"].PriorSkills);
+                Assert.Equal(["Farming2"], expansion["Farming3"].PriorSkills);
+                Assert.DoesNotContain("Researching3", expansion.Keys);
+                Assert.Contains("Researching3", basic.Keys);
+                Assert.Equal(["Hauling1"], basic["ThermalSuits"].PriorSkills);
+                Assert.Equal(["Hauling1", "RocketPiloting1"], expansion["ThermalSuits"].PriorSkills);
+                foreach (var tree in new[] { basic, expansion })
+                    Assert.All(tree.Values.SelectMany(s => s.PriorSkills), id => Assert.Contains(id, tree.Keys));
+            }
         }
         finally
         {
@@ -64,14 +88,13 @@ public sealed class CatalogAndSaveTests
         }
     }
 
-    [Fact]
+    [GameFact(save: true)]
     public void SaveMutationsRoundTripThroughKleiDeserializer()
     {
-        string? install = GameAssemblies.FindInstall();
-        if (install == null) return;
+        string install = GameAssemblies.FindInstall()!;
 
         IReadOnlyList<ColonyFile> colonies = ColonyFiles.Discover();
-        if (colonies.Count == 0) return;
+        Assert.NotEmpty(colonies);
 
         GameCatalog catalog = GameCatalog.LoadFresh(install);
         ElementCatalog elements = ElementCatalog.LoadFresh(install);
@@ -131,20 +154,20 @@ public sealed class CatalogAndSaveTests
         }
     }
 
-    [Fact]
+    [GameFact(save: true, mixedWorlds: true)]
     public void RevealMapNeverPoisonsUndiscoveredAsteroidsAndRepairsAffectedSaves()
     {
-        string? install = GameAssemblies.FindInstall();
-        if (install == null) return;
+        string install = GameAssemblies.FindInstall()!;
 
         IReadOnlyList<ColonyFile> colonies = ColonyFiles.Discover();
-        if (colonies.Count == 0) return;
+        Assert.NotEmpty(colonies);
 
         ColonySave save = ColonySave.Load(colonies[0].Path);
         List<ColonyWorld> worlds = ColonyWorlds.Read(save);
         ColonyWorld? undiscovered = worlds.FirstOrDefault(w => !w.Discovered);
         ColonyWorld? discovered = worlds.FirstOrDefault(w => w.Discovered);
-        if (undiscovered == null || discovered == null) return;
+        Assert.NotNull(undiscovered);
+        Assert.NotNull(discovered);
 
         int width = ColonyWorlds.WorldWidth(save);
 
